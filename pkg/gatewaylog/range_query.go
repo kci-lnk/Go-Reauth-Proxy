@@ -64,7 +64,7 @@ func normalizeRangeQuery(q RangeQuery) (RangeQuery, error) {
 	if len(q.From) > len(dateLayout) || len(q.To) > len(dateLayout) {
 		start, err1 := time.Parse(time.RFC3339Nano, q.From)
 		end, err2 := time.Parse(time.RFC3339Nano, q.To)
-		if err1 != nil || err2 != nil || end.Before(start) || end.Sub(start) > 2*time.Hour || q.ClientIP == "" || q.ClientIP == "unknown" {
+		if err1 != nil || err2 != nil || start.IsZero() || end.Before(start) || end.Sub(start) > 2*time.Hour || q.ClientIP == "" || q.ClientIP == "unknown" {
 			return q, fmt.Errorf("invalid request context window")
 		}
 		q.startAt, q.endAt = start, end

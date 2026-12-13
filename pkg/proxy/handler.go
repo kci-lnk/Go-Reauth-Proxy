@@ -1138,6 +1138,7 @@ type requestAuthContext struct {
 	headers          http.Header
 	routeIdentity    string
 	legacyOnce       sync.Once
+	legacyContext    *pb.AuthContext
 	cacheGeneration  uint64
 	generationSet    bool
 }
@@ -1288,23 +1289,28 @@ func (c *requestAuthContext) proto(includeLegacyHeaders bool) *pb.AuthContext {
 	if c == nil {
 		return &pb.AuthContext{}
 	}
-	c.protoOnce.Do(func() {
-		c.context = buildRequestAuthProto(c.request, c.clientIP, c.accessMode, c.backend)
-	})
+	// A fallback to the legacy bridge must not mutate a compact message
+	// already handed to another RPC, or expose unrelated client headers to it.
 	if includeLegacyHeaders {
 		c.legacyOnce.Do(func() {
-			c.context.ExtraHeaders = headersToProto(c.headers)
+			ctx := buildRequestAuthProto(c.request, c.clientIP, c.accessMode, c.backend)
+			headers := c.headers
 			if id := requestTraceID(c.request); id != "" {
-				headers := c.headers.Clone()
+				headers = headers.Clone()
 				if headers == nil {
 					headers = make(http.Header)
 				}
 				headers.Set(traceIDHeader, id)
 				headers.Set("X-Fn-Knock-Method", c.request.Method)
-				c.context.ExtraHeaders = headersToProto(headers)
 			}
+			ctx.ExtraHeaders = headersToProto(headers)
+			c.legacyContext = ctx
 		})
+		return c.legacyContext
 	}
+	c.protoOnce.Do(func() {
+		c.context = buildRequestAuthProto(c.request, c.clientIP, c.accessMode, c.backend)
+	})
 	return c.context
 }
 

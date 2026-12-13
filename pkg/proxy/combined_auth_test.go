@@ -55,7 +55,7 @@ func TestRequestAuthContextConcurrentMaterialization(t *testing.T) {
 	workers.Wait()
 	close(results)
 	for got := range results {
-		if got != auth.context || got.RoutedUpstream == nil || got.RoutedUpstreamHost == nil || got.GetRoutedUpstreamRouteId() != "route-a" || got.RequestUri != "/a?b=c" {
+		if got != auth.legacyContext || got.RoutedUpstream == nil || got.RoutedUpstreamHost == nil || got.GetRoutedUpstreamRouteId() != "route-a" || got.RequestUri != "/a?b=c" {
 			t.Fatalf("materialized context changed optional presence or request fields: %v", got)
 		}
 		if len(got.ExtraHeaders) != 1 || got.ExtraHeaders[0].GetName() != "X-Test" {

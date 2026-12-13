@@ -281,6 +281,7 @@ type reverseProxyTargetRuntime struct {
 }
 
 type preflightDecision struct {
+	scannerTraceID     string
 	deny               bool
 	redirectLocation   string
 	accessDeniedReason string
@@ -1270,6 +1271,9 @@ func buildRequestAuthProto(r *http.Request, clientIP string, accessMode string, 
 			Values: append([]string(nil), r.Header.Values("Upgrade")...),
 		}}
 	}
+	if id := requestTraceID(r); id != "" {
+		context.ExtraHeaders = append(context.ExtraHeaders, &pb.Header{Name: traceIDHeader, Values: []string{id}}, &pb.Header{Name: "X-Fn-Knock-Method", Values: []string{r.Method}})
+	}
 	return context
 }
 
@@ -1290,6 +1294,15 @@ func (c *requestAuthContext) proto(includeLegacyHeaders bool) *pb.AuthContext {
 	if includeLegacyHeaders {
 		c.legacyOnce.Do(func() {
 			c.context.ExtraHeaders = headersToProto(c.headers)
+			if id := requestTraceID(c.request); id != "" {
+				headers := c.headers.Clone()
+				if headers == nil {
+					headers = make(http.Header)
+				}
+				headers.Set(traceIDHeader, id)
+				headers.Set("X-Fn-Knock-Method", c.request.Method)
+				c.context.ExtraHeaders = headersToProto(headers)
+			}
 		})
 	}
 	return c.context
@@ -1395,6 +1408,8 @@ func applyInternalAuthProxyHeaders(req *http.Request, source *http.Request, targ
 	req.Header.Del("X-Timestamp")
 	req.Header.Del("X-Nonce")
 	req.Header.Del("X-Signature")
+	req.Header.Del("X-Fn-Knock-Trace-Signature")
+	req.Header.Del(traceIDHeader)
 	if strings.TrimSpace(hmacSecret) != "" {
 		timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 		nonceBytes := make([]byte, 16)
@@ -1409,6 +1424,12 @@ func applyInternalAuthProxyHeaders(req *http.Request, source *http.Request, targ
 			)
 			mac := hmac.New(sha256.New, []byte(hmacSecret))
 			_, _ = mac.Write([]byte(message))
+			if id := requestTraceID(source); id != "" {
+				req.Header.Set(traceIDHeader, id)
+				proof := hmac.New(sha256.New, []byte(hmacSecret))
+				_, _ = proof.Write([]byte(strings.Join([]string{"fn-knock-trace-v1", id, timestamp, req.Method, req.Header.Get("X-Forwarded-Host"), req.Header.Get("X-Forwarded-Path"), clientIP}, "\n")))
+				req.Header.Set("X-Fn-Knock-Trace-Signature", hex.EncodeToString(proof.Sum(nil)))
+			}
 			req.Header.Set("X-Timestamp", timestamp)
 			req.Header.Set("X-Nonce", nonce)
 			req.Header.Set("X-Signature", hex.EncodeToString(mac.Sum(nil)))
@@ -1734,6 +1755,7 @@ func (h *Handler) preflightDecisionFromResponse(resp *pb.PreflightAuthResponse, 
 	responseHeaders := protoHeadersToHTTP(resp.GetResponseHeaders())
 
 	decision := preflightDecision{
+		scannerTraceID:     responseHeaders.Get("X-Fn-Knock-Scanner-Trace"),
 		deny:               resp.GetDeny() || strings.EqualFold(responseHeaders.Get("X-Option"), "deny"),
 		retryAfter:         strings.TrimSpace(responseHeaders.Get("Retry-After")),
 		credentialIdentity: parseAuthCredentialIdentity(responseHeaders),
@@ -2481,6 +2503,7 @@ func (h *Handler) allowReverseProxyRequest(
 		}
 		if decision.NewlyBlocked {
 			h.enqueueGatewayThrottleBlockedEvent(gatewayThrottleBlockedEvent{
+				Method:       r.Method,
 				TraceID:      requestTraceID(r),
 				ClientIP:     clientIP,
 				BlockedUntil: decision.BlockedUntil,
@@ -2492,8 +2515,9 @@ func (h *Handler) allowReverseProxyRequest(
 				HappenedAt:   checkedAt,
 			})
 		}
-		suppressAccessLog(w)
-		h.abortConnection(w)
+		if !decision.NewlyBlocked {
+			suppressAccessLog(w)
+		}
 		return false
 	}
 	if event := debugProxyEvent("throttle_allowed", requestID); event != nil {
@@ -2532,6 +2556,7 @@ func gatewayThrottleDedupeKey(ip string, blockedUntil time.Time) string {
 const gatewayThrottleEventQueueSize = 64
 
 type gatewayThrottleBlockedEvent struct {
+	Method       string
 	TraceID      string
 	ClientIP     string
 	BlockedUntil time.Time
@@ -2598,6 +2623,7 @@ func (h *Handler) emitGatewayThrottleBlockedEvent(args gatewayThrottleBlockedEve
 			ID:   normalizedIP,
 		},
 		Payload: events.GatewayThrottleBlockedPayload{
+			Method:            args.Method,
 			IP:                normalizedIP,
 			BlockedUntil:      args.BlockedUntil.UTC().Format(time.RFC3339Nano),
 			BlockSeconds:      args.Config.BlockSeconds,
@@ -4969,7 +4995,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var clientIP string
 	loggedStatusCode := 0
-
+	scannerHit := false
 	w = tw
 	if event := debugProxyEvent("request_start", requestID); event != nil {
 		debugHeaderField, debugHeaderValue := requestDebugHeaders(certificateDeploySensitivePath, r.Header)
@@ -5019,7 +5045,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deepMonitorTrace.captureClientHeader(tw.Header())
 			deepMonitorTrace.finish(r, accessEntry)
 		}
-		if !tw.skipAccessLog && h.gatewayLogManager != nil {
+		// A cached preflight must never enable logging for later denials.
+		if scannerHit && tw.skipAccessLog {
+			accessEntry.Status = 499
+		}
+		if (!tw.skipAccessLog || scannerHit) && h.gatewayLogManager != nil {
 			h.gatewayLogManager.Log(accessEntry)
 		}
 		if event := debugProxyEvent("request_end", requestID); event != nil {
@@ -5222,6 +5252,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http2Required := isHTTP2OnlyHostOverHTTP1(r, matchedHostRule)
 	if http1Required || http2Required {
 		if !h.allowReverseProxyRequest(w, r, clientIP, false, matchedHostRule, nil, nil, trustedClientIP, requestID) {
+			loggedStatusCode = 499
+			accessEntry.AuthDecision = "throttle_blocked"
+			h.abortConnection(w)
 			return
 		}
 		metrics.bindHost(h, matchedHostRule.Host)
@@ -5419,6 +5452,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deepMonitorTrace.addRouteDuration(time.Since(routeTimingStarted))
 	}
 	if !h.allowReverseProxyRequest(w, r, clientIP, isAuthRoute || isCertificateDeployRoute, matchedHostRule, matchedHostLocation, matchedRule, trustedClientIP, requestID) {
+		loggedStatusCode = 499
+		accessEntry.AuthDecision = "throttle_blocked"
+		h.abortConnection(w)
 		return
 	}
 	if isCertificateDeployRoute {
@@ -5603,6 +5639,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			preflight = h.runPreflight(r, snapshot.authConfig, clientIP, isMatch, accessMode, requestID, requestAuth)
 		}
+		scannerHit = traceID != "" && preflight.scannerTraceID == traceID
 		if preflight.accessDeniedReason != "" {
 			if isAuthRoute {
 				if event := debugProxyEvent("preflight_access_denied_ignored_auth_route", requestID); event != nil {

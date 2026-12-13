@@ -327,8 +327,9 @@ func TestCombinedAuthContextUsesDedicatedAccessTokenFields(t *testing.T) {
 		authorize: func(_ context.Context, request *pb.AuthorizeHttpRequest) (*pb.AuthorizeHttpResponse, error) {
 			authorizeCalls.Add(1)
 			authContext := request.GetContext()
-			if got := len(authContext.GetExtraHeaders()); got != 0 {
-				t.Errorf("combined AuthContext ExtraHeaders length = %d, want 0", got)
+			headers := protoHeadersToHTTP(authContext.GetExtraHeaders())
+			if len(headers) != 2 || headers.Get(traceIDHeader) == "" || headers.Get("X-Fn-Knock-Method") == "" {
+				t.Errorf("unexpected combined auth metadata: %v", headers)
 			}
 			if got := authContext.GetAccessToken(); got != "compact-token" {
 				t.Errorf("AuthContext access_token = %q", got)

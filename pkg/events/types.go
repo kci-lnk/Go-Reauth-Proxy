@@ -27,6 +27,7 @@ type SystemEventPublishInput struct {
 }
 
 type GatewayThrottleBlockedPayload struct {
+	Method            string `json:"method,omitempty"`
 	IP                string `json:"ip"`
 	BlockedUntil      string `json:"blocked_until"`
 	BlockSeconds      int    `json:"block_seconds"`

@@ -19,6 +19,7 @@ import (
 // RangeQuery opts into timestamp ordering. Legacy single-day queries retain
 // their segment-order cursor and do not need to scan the entire date range.
 type RangeQuery struct {
+	startAt, endAt                                            time.Time
 	Date, From, To, Sort, Order                               string
 	Search, Status, LoggedIn, Credential, ClientIP, WAFStatus string
 	Cursor, Pagination                                        string
@@ -57,6 +58,17 @@ func normalizeRangeQuery(q RangeQuery) (RangeQuery, error) {
 			return q, err
 		}
 		q.From, q.To = date, date
+	}
+	// The RPC shares from/to with calendar queries. Old gateways reject
+	// timestamps instead of silently returning unfiltered days.
+	if len(q.From) > len(dateLayout) || len(q.To) > len(dateLayout) {
+		start, err1 := time.Parse(time.RFC3339Nano, q.From)
+		end, err2 := time.Parse(time.RFC3339Nano, q.To)
+		if err1 != nil || err2 != nil || end.Before(start) || end.Sub(start) > 2*time.Hour || q.ClientIP == "" || q.ClientIP == "unknown" {
+			return q, fmt.Errorf("invalid request context window")
+		}
+		q.startAt, q.endAt = start, end
+		q.From, q.To = start.Local().Format(dateLayout), end.Local().Format(dateLayout)
 	}
 	from, err := time.Parse(dateLayout, q.From)
 	if err != nil {
@@ -114,6 +126,12 @@ func canonicalRangeIP(value string) string {
 // would require repeated full-range scans in the administration service.
 func matchesRangeFilters(entry Entry, q RangeQuery) bool {
 	if q.ClientIP != "" {
+		if !q.startAt.IsZero() {
+			stamp, err := time.Parse(time.RFC3339Nano, entry.Time)
+			if err != nil || stamp.Before(q.startAt) || stamp.After(q.endAt) {
+				return false
+			}
+		}
 		actual := canonicalRangeIP(EffectiveClientIP(entry))
 		if q.ClientIP == "unknown" {
 			if actual != "" {
@@ -129,6 +147,9 @@ func matchesRangeFilters(entry Entry, q RangeQuery) bool {
 
 func rangeQueryKey(q RangeQuery) string {
 	data, _ := json.Marshal([]string{q.From, q.To, q.Sort, q.Order, q.Search, q.Status, q.LoggedIn, q.Credential, q.ClientIP, q.WAFStatus})
+	if !q.startAt.IsZero() {
+		data = append(data, q.startAt.UTC().Format(time.RFC3339Nano)+"/"+q.endAt.UTC().Format(time.RFC3339Nano)...)
+	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

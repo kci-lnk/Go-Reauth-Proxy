@@ -159,7 +159,18 @@ func authCacheEnabled(authConfig models.AuthConfig) bool {
 	return authConfig.AuthCacheTTL > 0 || authConfig.AuthCacheFailTTL > 0
 }
 
+func cacheDeadline(now time.Time, ttl time.Duration, until int64) time.Time {
+	local := now.Add(ttl)
+	if until != 0 && time.UnixMilli(until).Before(local) {
+		return time.UnixMilli(until)
+	}
+	return local
+}
+
 func authCacheTTL(authConfig models.AuthConfig, result authCheckResult) time.Duration {
+	if result.cacheUntilUnixMs != 0 && result.cacheUntilUnixMs <= time.Now().UnixMilli() {
+		return 0
+	}
 	if result.allowed && result.cacheMaxAgeSeconds > 0 {
 		if authConfig.AuthCacheTTL <= 0 {
 			return 0
@@ -647,13 +658,22 @@ func (h *Handler) authCacheInvalidateByIdentityKeys(identityKeys ...string) {
 	authCache.mu.Unlock()
 }
 
-func (h *Handler) clearAuthCache() {
+func (h *Handler) clearAuthCache() { h.resetAuthCaches(false) }
+
+// InvalidateAuthorizations also fences decisions already read by a request.
+// Ordinary Set-Cookie invalidation must not cancel unrelated requests.
+func (h *Handler) InvalidateAuthorizations() { h.resetAuthCaches(true) }
+
+func (h *Handler) resetAuthCaches(revoke bool) {
 	authCache := &h.authCache
 	preflightCache := &h.preflightCache
 
 	authCache.mu.Lock()
 	preflightCache.mu.Lock()
-	h.authCacheGeneration.Add(1)
+	generation := h.authCacheGeneration.Add(1)
+	if revoke {
+		h.authRevocationFloor.Store(generation)
+	}
 	authCache.entries = make(map[authCacheKey]*authCacheEntry)
 	authCache.keysByIdentity = make(map[string]map[authCacheKey]struct{})
 	authCache.order = list.New()

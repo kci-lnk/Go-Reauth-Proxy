@@ -237,6 +237,7 @@ func (h *Handler) authCheckPlanFromResponse(r *http.Request, authConfig models.A
 				authRuleGroupID:       resp.GetAuthRuleGroupId(),
 				authGrantState:        resp.GetAuthGrantState(),
 				cacheMaxAgeSeconds:    resp.GetCacheMaxAgeSeconds(),
+				cacheUntilUnixMs:      resp.GetCacheUntilUnixMs(),
 			},
 			setCookies: setCookies,
 		}
@@ -594,7 +595,7 @@ func (h *Handler) executeAuthCheckAtGeneration(r *http.Request, authConfig model
 						setCookies:       copySetCookieHeaders(plan.setCookies),
 						redirectLocation: plan.redirectLocation,
 						abortConnection:  plan.abortConnection,
-						expiresAt:        time.Now().Add(ttl),
+						expiresAt:        cacheDeadline(time.Now(), ttl, plan.result.cacheUntilUnixMs),
 						identityKey:      lookup.identityKey,
 					}
 					if !shouldBypassFNAppUnauthorizedAuthCache(r, plan.result) {
@@ -657,7 +658,12 @@ func (h *Handler) applyToolbarAuthCheckPlan(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) checkAuthForToolbar(w http.ResponseWriter, r *http.Request, authConfig models.AuthConfig, clientIP string, requestID string, requestAuth *requestAuthContext) authCheckResult {
+	generation := h.authGenerationForContext(requestAuth)
 	execution := h.executeAuthCheck(r, authConfig, clientIP, "", requestID, requestAuth)
+	if generation < h.authRevocationFloor.Load() {
+		respondAuthServiceUnavailable(w, r, "1")
+		return authCheckResult{decision: "auth_unavailable", statusCode: http.StatusServiceUnavailable}
+	}
 	if execution.entry != nil {
 		return h.applyToolbarAuthCacheEntry(w, r, *execution.entry, clientIP)
 	}
@@ -665,11 +671,16 @@ func (h *Handler) checkAuthForToolbar(w http.ResponseWriter, r *http.Request, au
 }
 
 func (h *Handler) checkAuth(w http.ResponseWriter, r *http.Request, authConfig models.AuthConfig, clientIP string, accessMode string, upstreamTarget string, requestID string, requestAuth *requestAuthContext, prepared *authCheckExecution) authCheckResult {
+	generation := h.authGenerationForContext(requestAuth)
 	execution := authCheckExecution{}
 	if prepared != nil {
 		execution = *prepared
 	} else {
 		execution = h.executeAuthCheck(r, authConfig, clientIP, accessMode, requestID, requestAuth)
+	}
+	if generation < h.authRevocationFloor.Load() {
+		respondAuthServiceUnavailable(w, r, "1")
+		return authCheckResult{decision: "auth_unavailable", statusCode: http.StatusServiceUnavailable}
 	}
 	if execution.entry != nil {
 		return h.applyAuthCacheEntry(w, r, *execution.entry, clientIP, upstreamTarget)

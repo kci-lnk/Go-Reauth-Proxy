@@ -168,6 +168,7 @@ type Handler struct {
 	authCache                  authStateCache
 	preflightCache             preflightStateCache
 	authCacheGeneration        atomic.Uint64
+	authRevocationFloor        atomic.Uint64
 	loggedInActiveCount        atomic.Int64
 	loggedInActiveCleanupNano  atomic.Int64
 	loggedInActiveMu           sync.Mutex
@@ -198,7 +199,7 @@ func (h *Handler) SetAuthBridgeManager(manager *rpcbridge.AuthBridgeManager) {
 
 // AuthBridgeDisconnected invalidates cached permissions from the previous bridge.
 func (h *Handler) AuthBridgeDisconnected() {
-	h.clearAuthCache()
+	h.InvalidateAuthorizations()
 }
 
 func (h *Handler) Close() {
@@ -281,6 +282,7 @@ type reverseProxyTargetRuntime struct {
 }
 
 type preflightDecision struct {
+	cacheUntilUnixMs   int64
 	scannerTraceID     string
 	deny               bool
 	redirectLocation   string
@@ -319,6 +321,7 @@ type authCheckResult struct {
 	authRuleGroupID       string
 	authGrantState        string
 	cacheMaxAgeSeconds    int32
+	cacheUntilUnixMs      int64
 }
 
 type authBridgeClient interface {
@@ -1657,10 +1660,10 @@ func (h *Handler) runPreflightAtGeneration(r *http.Request, authConfig models.Au
 
 			entry := preflightCacheEntry{
 				decision:    decision,
-				expiresAt:   time.Now().Add(ttl),
+				expiresAt:   cacheDeadline(time.Now(), ttl, decision.cacheUntilUnixMs),
 				identityKey: lookup.identityKey,
 			}
-			if cacheScope == pb.AuthCacheScope_AUTH_CACHE_SCOPE_EXACT_REQUEST && !shouldBypassFNAppNegativePreflightCache(r, decision) {
+			if entry.expiresAt.After(time.Now()) && cacheScope == pb.AuthCacheScope_AUTH_CACHE_SCOPE_EXACT_REQUEST && !shouldBypassFNAppNegativePreflightCache(r, decision) {
 				stored := h.preflightCacheStore(lookup.cacheKey, entry, generation)
 				return preflightCacheExecution{entry: stored}, nil
 			}
@@ -1761,6 +1764,7 @@ func (h *Handler) preflightDecisionFromResponse(resp *pb.PreflightAuthResponse, 
 	responseHeaders := protoHeadersToHTTP(resp.GetResponseHeaders())
 
 	decision := preflightDecision{
+		cacheUntilUnixMs:   resp.GetCacheUntilUnixMs(),
 		scannerTraceID:     responseHeaders.Get("X-Fn-Knock-Scanner-Trace"),
 		deny:               resp.GetDeny() || strings.EqualFold(responseHeaders.Get("X-Option"), "deny"),
 		retryAfter:         strings.TrimSpace(responseHeaders.Get("Retry-After")),
@@ -5635,15 +5639,40 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			requestAuth.requirePreflight = isBuiltinAuthRoute || effectiveHostUseAuth || (matchedRule != nil && matchedRule.UseAuth)
 		}
 		preflight := preflightDecision{}
-		if requestAuth.preflightRequired() {
-			if combined, used := h.executeCombinedHTTPAuth(r, snapshot.authConfig, clientIP, authContextAccessMode, isMatch, requestID, requestAuth); used {
-				preflight = combined.preflight
-				preparedAuth = &combined.auth
-			} else {
-				preflight = h.runPreflight(r, snapshot.authConfig, clientIP, isMatch, accessMode, requestID, requestAuth)
+		runStages := func(req *http.Request) {
+			preparedAuth = nil
+			if requestAuth.preflightRequired() {
+				if combined, used := h.executeCombinedHTTPAuth(req, snapshot.authConfig, clientIP, authContextAccessMode, isMatch, requestID, requestAuth); used {
+					preflight = combined.preflight
+					preparedAuth = &combined.auth
+					return
+				}
 			}
-		} else {
-			preflight = h.runPreflight(r, snapshot.authConfig, clientIP, isMatch, accessMode, requestID, requestAuth)
+			preflight = h.runPreflight(req, snapshot.authConfig, clientIP, isMatch, accessMode, requestID, requestAuth)
+		}
+		runStages(r)
+		if requestAuth != nil && requestAuth.cacheGeneration < h.authRevocationFloor.Load() && !isAuthRoute {
+			// A move may have invalidated our own generation during the RPC.
+			// Discard both stages and recheck once, within the original budget.
+			budget := 1200 * time.Millisecond
+			if requestAuth.preflightRequired() {
+				budget = 5 * time.Second
+			}
+			ctx, cancel := context.WithDeadline(r.Context(), authTimingStarted.Add(budget))
+			required := requestAuth.requirePreflight
+			requestAuth = newRequestAuthContext(r, clientIP, authContextAccessMode, routedBackend).withCacheGeneration(h.authCacheGeneration.Load())
+			requestAuth.requirePreflight = required
+			if ctx.Err() == nil {
+				runStages(r.WithContext(ctx))
+			}
+			failed := ctx.Err() != nil || requestAuth.cacheGeneration < h.authRevocationFloor.Load()
+			cancel()
+			if failed {
+				loggedStatusCode = http.StatusServiceUnavailable
+				accessEntry.AuthDecision = "auth_unavailable"
+				respondAuthServiceUnavailable(w, r, "1")
+				return
+			}
 		}
 		scannerHit = traceID != "" && preflight.scannerTraceID == traceID
 		if preflight.accessDeniedReason != "" {

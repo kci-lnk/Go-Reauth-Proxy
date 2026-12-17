@@ -750,3 +750,22 @@ func TestGatewayLogRangeGRPCContract(t *testing.T) {
 		t.Fatalf("legacy query: %+v %v", legacy, err)
 	}
 }
+
+func TestAuthCacheBarrier(t *testing.T) {
+	s := newGatewayControlTestServer(t, "secret")
+	req := &pb.AuthCacheBarrier{GatewayInstance: s.instanceID, PublisherInstance: "a", Revision: 3}
+	if _, err := s.InvalidateAuthCache(context.Background(), req); status.Code(err) != codes.Unauthenticated {
+		t.Fatal(err)
+	}
+	for _, n := range []uint64{3, 3, 1} {
+		req.Revision = n
+		ack, err := s.InvalidateAuthCache(authTestContext(), req)
+		if err != nil || ack.Revision != 3 || ack.GatewayInstance != s.instanceID {
+			t.Fatal(ack, err)
+		}
+	}
+	req.GatewayInstance = "retired"
+	if _, err := s.InvalidateAuthCache(authTestContext(), req); err == nil {
+		t.Fatal("accepted stale gateway")
+	}
+}

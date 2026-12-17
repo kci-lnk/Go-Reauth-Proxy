@@ -18,7 +18,7 @@ import (
 func TestAuthCacheInvalidationSeparatesPendingAuthorization(t *testing.T) {
 	for _, oldAllowed := range []bool{true, false} {
 		for _, mode := range []string{"legacy_verify", "combined_verify", "legacy_preflight", "combined_preflight", "combined"} {
-			for _, invalidation := range []string{"identity", "clear", "logout_cookie", "ttl_reconfigure"} {
+			for _, invalidation := range []string{"identity", "clear", "barrier", "logout_cookie", "ttl_reconfigure"} {
 				for _, order := range []string{"late_fill", "new_request_before_old_returns"} {
 					decisionName := "old_deny"
 					if oldAllowed {
@@ -106,6 +106,8 @@ func TestAuthCacheInvalidationSeparatesPendingAuthorization(t *testing.T) {
 							t.Fatal("old RPC did not start")
 						}
 						switch invalidation {
+						case "barrier":
+							h.InvalidateAuthorizations()
 						case "identity":
 							h.authCacheInvalidateByIdentityKeys(requestIdentityKey(request(), "192.0.2.1"))
 						case "clear":
@@ -290,5 +292,50 @@ func TestAuthCacheOldConfigurationSnapshotCannotPublishInNewGeneration(t *testin
 				t.Fatal("request with old configuration published into the new generation")
 			}
 		})
+	}
+}
+
+func TestAuthorityCacheExpiry(t *testing.T) {
+	now := time.Now()
+	deadline := now.Add(125 * time.Millisecond).UnixMilli()
+	if cacheDeadline(now, time.Minute, deadline).UnixMilli() != deadline {
+		t.Fatal("cache exceeded authority lifetime")
+	}
+	if cacheDeadline(now, time.Millisecond, deadline) != now.Add(time.Millisecond) {
+		t.Fatal("authority extended local TTL")
+	}
+	if authCacheTTL(models.AuthConfig{AuthCacheTTL: 60}, authCheckResult{allowed: true, authenticated: true, cacheUntilUnixMs: -1}) != 0 {
+		t.Fatal("uncertain authorization cached")
+	}
+}
+
+func TestCacheBarrierRechecksBeforeForwarding(t *testing.T) {
+	for _, revoked := range []bool{false, true} {
+		var upstream, calls atomic.Int32
+		target := newCombinedAuthTestTarget(t, &upstream)
+		var handler *Handler
+		bridge := testAuthBridge{supports: true, authorize: func(_ context.Context, req *pb.AuthorizeHttpRequest) (*pb.AuthorizeHttpResponse, error) {
+			n := calls.Add(1)
+			result := successfulCombinedAuthResponse(req.GetMode(), pb.AuthCacheScope_AUTH_CACHE_SCOPE_EXACT_REQUEST, pb.AuthCacheScope_AUTH_CACHE_SCOPE_HOST, nil)
+			if n == 1 {
+				handler.InvalidateAuthorizations()
+			} else if revoked {
+				result.Preflight = &pb.PreflightAuthResponse{Deny: true, AccessDeniedReason: "revoked"}
+				result.Verify = nil
+			}
+			return result, nil
+		}}
+		handler = newCombinedAuthTestHandler(target.URL, bridge, "host", 60)
+		rec, recovered := serveCombinedAuthTestRequest(handler, newCombinedAuthTestRequest("host", "/cutover"))
+		target.Close()
+		if (recovered != nil && (!revoked || recovered != http.ErrAbortHandler)) || calls.Load() != 2 {
+			t.Fatalf("unexpected retry count %d or panic %v", calls.Load(), recovered)
+		}
+		if revoked && (upstream.Load() != 0 || recovered != http.ErrAbortHandler) {
+			t.Fatalf("revoked response escaped to upstream: %d", rec.Code)
+		}
+		if !revoked && (upstream.Load() != 1 || rec.Code != http.StatusOK) {
+			t.Fatalf("unrelated invalidation broke request: %d", rec.Code)
+		}
 	}
 }

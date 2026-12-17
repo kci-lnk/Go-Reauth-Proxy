@@ -53,10 +53,10 @@ func (h *Handler) cachedCombinedHTTPAuth(r *http.Request, authConfig models.Auth
 func (h *Handler) storeCombinedHTTPAuth(r *http.Request, authConfig models.AuthConfig, response *pb.AuthorizeHttpResponse, execution combinedHTTPAuthExecution, preflightLookup preflightCacheLookup, canPreflightLookup bool, authLookup authCacheLookup, canAuthLookup bool, generation uint64) combinedHTTPAuthExecution {
 	now := time.Now()
 	if canPreflightLookup && response.GetPreflightCacheScope() == pb.AuthCacheScope_AUTH_CACHE_SCOPE_EXACT_REQUEST {
-		if ttl := preflightCacheTTL(authConfig); ttl > 0 && !shouldBypassFNAppNegativePreflightCache(r, execution.preflight) {
+		if ttl := preflightCacheTTL(authConfig); ttl > 0 && cacheDeadline(now, ttl, execution.preflight.cacheUntilUnixMs).After(now) && !shouldBypassFNAppNegativePreflightCache(r, execution.preflight) {
 			h.preflightCacheStore(preflightLookup.cacheKey, preflightCacheEntry{
 				decision:    execution.preflight,
-				expiresAt:   now.Add(ttl),
+				expiresAt:   cacheDeadline(now, ttl, execution.preflight.cacheUntilUnixMs),
 				identityKey: preflightLookup.identityKey,
 			}, generation)
 		}
@@ -85,7 +85,7 @@ func (h *Handler) storeCombinedHTTPAuth(r *http.Request, authConfig models.AuthC
 		setCookies:       copySetCookieHeaders(plan.setCookies),
 		redirectLocation: plan.redirectLocation,
 		abortConnection:  plan.abortConnection,
-		expiresAt:        now.Add(ttl),
+		expiresAt:        cacheDeadline(now, ttl, plan.result.cacheUntilUnixMs),
 		identityKey:      authLookup.identityKey,
 	}
 	stored := h.authCacheStore(cacheKey, entry, generation)

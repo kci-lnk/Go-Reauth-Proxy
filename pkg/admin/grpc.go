@@ -51,6 +51,9 @@ type GRPCServer struct {
 	gcPercent        atomic.Int32
 	memoryLimitBytes atomic.Int64
 	gcUpdateMu       sync.Mutex
+	barrierMu        sync.Mutex
+	barrierPublisher string
+	barrierRevision  uint64
 
 	shutdownMu   sync.RWMutex
 	shutdownOnce sync.Once
@@ -344,4 +347,23 @@ func (s *GRPCServer) SetGatewayProxyProtocolConfig(ctx context.Context, req *pb.
 		Enabled:        cfg.Enabled,
 		TrustedSources: cfg.TrustedSources,
 	}, nil
+}
+
+// InvalidateAuthCache acknowledges a cutover only after both caches have
+// advanced. A lost ACK can be retried without repeatedly evicting fresh hits.
+func (s *GRPCServer) InvalidateAuthCache(ctx context.Context, req *pb.AuthCacheBarrier) (*pb.AuthCacheBarrier, error) {
+	if err := s.checkToken(ctx); err != nil {
+		return nil, err
+	}
+	if req.GetGatewayInstance() != s.instanceID || req.GetPublisherInstance() == "" || len(req.GetPublisherInstance()) > 128 || req.GetRevision() == 0 {
+		return nil, grpcBadRequest("invalid cache barrier or gateway instance")
+	}
+	s.barrierMu.Lock()
+	defer s.barrierMu.Unlock()
+	if s.barrierPublisher != req.PublisherInstance || req.Revision > s.barrierRevision {
+		s.admin.ProxyHandler.InvalidateAuthorizations()
+		s.barrierPublisher = req.PublisherInstance
+		s.barrierRevision = req.Revision
+	}
+	return &pb.AuthCacheBarrier{PublisherInstance: s.barrierPublisher, GatewayInstance: s.instanceID, Revision: s.barrierRevision}, nil
 }

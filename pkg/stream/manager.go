@@ -654,7 +654,7 @@ func (m *Manager) newManagedListener(key streamRuleKey) (managedListener, error)
 }
 
 func newTCPListenerState(key streamRuleKey, handler func(net.Conn, streamRuleKey)) (*tcpListenerState, error) {
-	hosts := []string{"0.0.0.0", "::"}
+	hosts := proxy.PublicListenHosts()
 	listeners := make([]net.Listener, 0, len(hosts))
 	listenAddrs := make([]string, 0, len(hosts))
 
@@ -818,7 +818,7 @@ func (s *tcpListenerState) close() {
 }
 
 func newUDPListenerState(key streamRuleKey, handler func(*udpListenerState, net.PacketConn, net.Addr, udpPacket, streamRuleKey)) (*udpListenerState, error) {
-	hosts := []string{"0.0.0.0", "::"}
+	hosts := proxy.PublicListenHosts()
 	packetConns := make([]net.PacketConn, 0, len(hosts))
 	listenAddrs := make([]string, 0, len(hosts))
 

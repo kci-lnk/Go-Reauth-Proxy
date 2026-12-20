@@ -659,3 +659,19 @@ func TestRunRejectsBlockedDailyLogBeforeServing(t *testing.T) {
 		t.Fatalf("startup: %v", err)
 	}
 }
+
+func TestLitePublicIPv6OptIn(t *testing.T) {
+	for _, tc := range []struct {
+		target, flag string
+		want         int
+	}{
+		{"fpk-lite", "", 2}, {"fpk-lite", "0", 2}, {"fpk-lite", "1", 3}, {"fpk", "0", 3},
+	} {
+		t.Setenv("FN_KNOCK_RUNTIME_TARGET", tc.target)
+		t.Setenv("FN_KNOCK_LISTEN_IPV6", tc.flag)
+		targets := proxyListenTargets("0.0.0.0", 8999, false)
+		if len(targets) != tc.want || targets[0].host != "0.0.0.0" || !targets[len(targets)-1].cloudflare || (tc.want == 3 && targets[1].host != "::") {
+			t.Fatalf("%+v: unexpected targets %+v", tc, targets)
+		}
+	}
+}

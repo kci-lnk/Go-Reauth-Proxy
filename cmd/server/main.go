@@ -446,12 +446,16 @@ type proxyListenTarget struct {
 }
 
 func proxyListenTargets(host string, proxyPort int, useProxyProtocol bool) []proxyListenTarget {
-	targets := []proxyListenTarget{{host: host, port: proxyPort, proxyProtocol: useProxyProtocol}}
-	if host == "0.0.0.0" {
-		targets = append(targets, proxyListenTarget{host: "::", port: proxyPort, proxyProtocol: useProxyProtocol})
+	hosts := []string{host}
+	switch host {
+	case "0.0.0.0":
+		hosts = proxy.PublicListenHosts()
+	case "127.0.0.1":
+		hosts = append(hosts, "::1")
 	}
-	if host == "127.0.0.1" {
-		targets = append(targets, proxyListenTarget{host: "::1", port: proxyPort, proxyProtocol: useProxyProtocol})
+	targets := make([]proxyListenTarget, 0, len(hosts)+1)
+	for _, addr := range hosts {
+		targets = append(targets, proxyListenTarget{host: addr, port: proxyPort, proxyProtocol: useProxyProtocol})
 	}
 	managedCloudflarePort := proxy.ManagedCloudflarePort()
 	if proxyPort == 0 {

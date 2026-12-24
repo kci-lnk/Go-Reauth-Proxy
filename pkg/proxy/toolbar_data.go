@@ -148,7 +148,7 @@ func (h *Handler) handleToolbarDataRoute(w http.ResponseWriter, r *http.Request,
 	}
 	routedBackend := h.routedBackendForRequest(pageRequest, snapshot, matchedHostRule, matchedHostLocation, matchedRule)
 	requestAuth := newRequestAuthContext(pageRequest, clientIP, accessMode, routedBackend).withCacheGeneration(snapshot.authCacheGeneration)
-	authResult := h.checkToolbarDataAuth(w, pageRequest, snapshot.authConfig, clientIP, accessMode, requestID, requestAuth)
+	authResult := h.checkToolbarDataAuth(w.Header(), pageRequest, snapshot.authConfig, clientIP, accessMode, requestID, requestAuth)
 	if !authResult.authenticated || authResult.suppressToolbar {
 		w.WriteHeader(http.StatusNoContent)
 		return authResult
@@ -182,13 +182,14 @@ func (h *Handler) handleToolbarDataRoute(w http.ResponseWriter, r *http.Request,
 	return authResult
 }
 
-func (h *Handler) checkToolbarDataAuth(w http.ResponseWriter, r *http.Request, authConfig models.AuthConfig, clientIP string, accessMode string, requestID string, requestAuth *requestAuthContext) authCheckResult {
+func (h *Handler) checkToolbarDataAuth(headers http.Header, r *http.Request, authConfig models.AuthConfig, clientIP string, accessMode string, requestID string, requestAuth *requestAuthContext) authCheckResult {
 	// This endpoint exposes the current portal navigation and authorization
 	// scope. A positive proxy-auth cache entry can outlive a logout/revocation,
 	// so it must never be used here: every bootstrap request revalidates the
 	// presented credential against the authentication service and fails closed.
+	generation := h.authGenerationForContext(requestAuth)
 	plan := h.performAuthCheck(r, authConfig, clientIP, accessMode, requestID, requestAuth)
-	return h.applyToolbarAuthCheckPlan(w, r, plan, clientIP)
+	return h.applyToolbarAuth(headers, r, clientIP, generation, plan.result, plan.setCookies)
 }
 
 func prepareToolbarProxyRequest(r *http.Request) {

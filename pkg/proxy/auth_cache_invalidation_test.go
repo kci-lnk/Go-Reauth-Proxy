@@ -339,3 +339,26 @@ func TestCacheBarrierRechecksBeforeForwarding(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectedRouteRejectsRepeatedRevocation(t *testing.T) {
+	for _, kind := range []string{"host", "path"} {
+		t.Run(kind, func(t *testing.T) {
+			var upstream, calls atomic.Int32
+			target := newCombinedAuthTestTarget(t, &upstream)
+			defer target.Close()
+			var h *Handler
+			bridge := testAuthBridge{supports: true, authorize: func(_ context.Context, req *pb.AuthorizeHttpRequest) (*pb.AuthorizeHttpResponse, error) {
+				calls.Add(1)
+				// Even the retry's positive result has been revoked before use.
+				h.InvalidateAuthorizations()
+				return successfulCombinedAuthResponse(req.GetMode(), pb.AuthCacheScope_AUTH_CACHE_SCOPE_EXACT_REQUEST, pb.AuthCacheScope_AUTH_CACHE_SCOPE_HOST, []string{"stale=1"}), nil
+			}}
+			h = newCombinedAuthTestHandler(target.URL, bridge, kind, 60)
+			defer h.Close()
+			rec, recovered := serveCombinedAuthTestRequest(h, newCombinedAuthTestRequest(kind, "/protected/cutover"))
+			if recovered != nil || calls.Load() != 2 || upstream.Load() != 0 || rec.Code != http.StatusServiceUnavailable || len(rec.Result().Cookies()) != 0 {
+				t.Fatalf("panic=%v calls=%d upstream=%d status=%d cookies=%d", recovered, calls.Load(), upstream.Load(), rec.Code, len(rec.Result().Cookies()))
+			}
+		})
+	}
+}

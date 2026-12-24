@@ -680,3 +680,23 @@ func TestPrepareToolbarProxyRequestPreservesClearStaticRequests(t *testing.T) {
 		t.Fatalf("static request headers changed: %#v", static.Header)
 	}
 }
+
+func TestToolbarDataDiscardsRevokedVerification(t *testing.T) {
+	var h *Handler
+	bridge := testAuthBridge{verify: func(context.Context, *pb.VerifyAuthRequest) (*pb.VerifyAuthResponse, error) {
+		h.InvalidateAuthorizations()
+		return successfulVerifyAuthResponse([]string{"stale=1"}), nil
+	}}
+	target := newToolbarHTMLTarget(t)
+	defer target.Close()
+	h = newPublicHostToolbarHandler(target.URL, bridge)
+	defer h.Close()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, authenticatedToolbarDataRequest(http.MethodGet, "public.example.com", "/"))
+	if h.authRevocationFloor.Load() == 0 {
+		t.Fatal("verification did not run")
+	}
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("revoked toolbar response: status=%d body=%d bytes cookies=%d", rec.Code, rec.Body.Len(), len(rec.Result().Cookies()))
+	}
+}

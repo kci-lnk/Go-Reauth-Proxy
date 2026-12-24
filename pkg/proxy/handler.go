@@ -5857,7 +5857,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				requestAuth = newRequestAuthContext(r, clientIP, "", routedBackend).withCacheGeneration(snapshot.authCacheGeneration)
 			}
 			authTimingStarted = time.Now()
-			authResult = h.checkAuthForToolbar(w, r, snapshot.authConfig, clientIP, requestID, requestAuth)
+			authResult = h.checkAuthForToolbar(w.Header(), r, snapshot.authConfig, clientIP, requestID, requestAuth)
 			finishAuthTiming()
 			applyAuthResultToLogEntry(&accessEntry, authResult)
 		} else {
@@ -5919,7 +5919,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				requestAuth = newRequestAuthContext(r, clientIP, "", routedBackend).withCacheGeneration(snapshot.authCacheGeneration)
 			}
 			authTimingStarted = time.Now()
-			authResult = h.checkAuthForToolbar(w, r, snapshot.authConfig, clientIP, requestID, requestAuth)
+			authResult = h.checkAuthForToolbar(w.Header(), r, snapshot.authConfig, clientIP, requestID, requestAuth)
 			finishAuthTiming()
 			applyAuthResultToLogEntry(&accessEntry, authResult)
 		}
@@ -5970,7 +5970,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			requestAuth = newRequestAuthContext(r, clientIP, "", routedBackend).withCacheGeneration(snapshot.authCacheGeneration)
 		}
 		authTimingStarted = time.Now()
-		authResult = h.checkAuthForToolbar(w, r, snapshot.authConfig, clientIP, requestID, requestAuth)
+		authResult = h.checkAuthForToolbar(w.Header(), r, snapshot.authConfig, clientIP, requestID, requestAuth)
 		finishAuthTiming()
 		applyAuthResultToLogEntry(&accessEntry, authResult)
 	} else {

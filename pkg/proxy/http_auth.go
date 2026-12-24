@@ -627,47 +627,34 @@ func (h *Handler) executeAuthCheckAtGeneration(r *http.Request, authConfig model
 	return authCheckExecution{plan: plan}
 }
 
-func (h *Handler) applyToolbarAuthCacheEntry(w http.ResponseWriter, r *http.Request, entry authCacheEntry, clientIP string) authCheckResult {
-	for _, setCookie := range entry.setCookies {
-		w.Header().Add("Set-Cookie", setCookie)
-	}
-	if len(entry.setCookies) > 0 {
-		applyNoStoreCacheHeaders(w.Header())
-		h.authCacheInvalidateForSetCookieMutation(r, clientIP, entry.setCookies)
-	}
-	if entry.result.allowed && entry.result.authenticated {
-		h.markLoggedInActive(r, clientIP, time.Now())
-		return entry.result
-	}
-	return authCheckResult{allowed: true, decision: "not_required"}
-}
-
-func (h *Handler) applyToolbarAuthCheckPlan(w http.ResponseWriter, r *http.Request, plan authCheckPlan, clientIP string) authCheckResult {
-	for _, setCookie := range plan.setCookies {
-		w.Header().Add("Set-Cookie", setCookie)
-	}
-	if len(plan.setCookies) > 0 {
-		applyNoStoreCacheHeaders(w.Header())
-		h.authCacheInvalidateForSetCookieMutation(r, clientIP, plan.setCookies)
-	}
-	if plan.result.allowed && plan.result.authenticated {
-		h.markLoggedInActive(r, clientIP, time.Now())
-		return plan.result
-	}
-	return authCheckResult{allowed: true, decision: "not_required"}
-}
-
-func (h *Handler) checkAuthForToolbar(w http.ResponseWriter, r *http.Request, authConfig models.AuthConfig, clientIP string, requestID string, requestAuth *requestAuthContext) authCheckResult {
-	generation := h.authGenerationForContext(requestAuth)
-	execution := h.executeAuthCheck(r, authConfig, clientIP, "", requestID, requestAuth)
+// Toolbar checks may update cookies, but only the route handler may commit
+// a response. Neither a cached identity nor a fresh verification can be used
+// if authorization was revoked while the request was in flight.
+func (h *Handler) applyToolbarAuth(headers http.Header, r *http.Request, clientIP string, generation uint64, result authCheckResult, cookies []string) authCheckResult {
 	if generation < h.authRevocationFloor.Load() {
-		respondAuthServiceUnavailable(w, r, "1")
-		return authCheckResult{decision: "auth_unavailable", statusCode: http.StatusServiceUnavailable}
+		return authCheckResult{allowed: true, decision: "not_required", suppressToolbar: true}
 	}
-	if execution.entry != nil {
-		return h.applyToolbarAuthCacheEntry(w, r, *execution.entry, clientIP)
+	for _, cookie := range cookies {
+		headers.Add("Set-Cookie", cookie)
 	}
-	return h.applyToolbarAuthCheckPlan(w, r, execution.plan, clientIP)
+	if len(cookies) > 0 {
+		applyNoStoreCacheHeaders(headers)
+		h.authCacheInvalidateForSetCookieMutation(r, clientIP, cookies)
+	}
+	if result.allowed && result.authenticated {
+		h.markLoggedInActive(r, clientIP, time.Now())
+		return result
+	}
+	return authCheckResult{allowed: true, decision: "not_required"}
+}
+
+func (h *Handler) checkAuthForToolbar(headers http.Header, r *http.Request, authConfig models.AuthConfig, clientIP string, requestID string, requestAuth *requestAuthContext) authCheckResult {
+	generation := h.authGenerationForContext(requestAuth)
+	execution := h.executeAuthCheckAtGeneration(r, authConfig, clientIP, "", requestID, requestAuth, generation)
+	if entry := execution.entry; entry != nil {
+		return h.applyToolbarAuth(headers, r, clientIP, generation, entry.result, entry.setCookies)
+	}
+	return h.applyToolbarAuth(headers, r, clientIP, generation, execution.plan.result, execution.plan.setCookies)
 }
 
 func (h *Handler) checkAuth(w http.ResponseWriter, r *http.Request, authConfig models.AuthConfig, clientIP string, accessMode string, upstreamTarget string, requestID string, requestAuth *requestAuthContext, prepared *authCheckExecution) authCheckResult {

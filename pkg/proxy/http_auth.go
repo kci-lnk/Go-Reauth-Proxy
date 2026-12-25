@@ -457,10 +457,23 @@ func cookiePartHasExplicitAuthIdentity(part string) bool {
 }
 
 func shouldProbeAuthForToolbar(r *http.Request, authConfig models.AuthConfig, portalConfig models.GatewayPortalConfig) bool {
-	return strings.TrimSpace(authConfig.AuthURL) != "" &&
-		models.NormalizeGatewayPortalConfig(portalConfig).Enabled &&
-		requestHasExplicitAuthIdentity(r) &&
-		!response.ShouldSuppressToolbarForUserAgent(r.UserAgent())
+	if strings.TrimSpace(authConfig.AuthURL) == "" || !models.NormalizeGatewayPortalConfig(portalConfig).Enabled ||
+		!requestHasExplicitAuthIdentity(r) || response.ShouldSuppressToolbarForUserAgent(r.UserAgent()) {
+		return false
+	}
+	if authConfig.AuthHost == "" || requestHostForRouting(r) != authConfig.AuthHost {
+		return true
+	}
+
+	// The public auth host serves the login UI, its assets and the session
+	// APIs. Extra verification on non-documents competes with mandatory auth
+	// and can send competing cookies, especially during login and logout.
+	if r.URL == nil || !toolbarRequestMayBeDocument(r) {
+		return false
+	}
+	// Navigations to API callbacks can explicitly request HTML.
+	p := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"), "auth/")
+	return p != "api" && !strings.HasPrefix(p, "api/") && !strings.HasPrefix(p, "assets/")
 }
 
 func (h *Handler) cachedAuthEntry(lookup authCacheLookup, now time.Time) (*authCacheEntry, authCacheKey, bool) {

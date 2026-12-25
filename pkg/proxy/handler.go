@@ -604,6 +604,10 @@ func (h *Handler) buildRequestSnapshotLocked() *requestSnapshot {
 	targets := buildReverseProxyTargetRuntimeMap(rules, hostRules)
 	toolbarRules, toolbarHostRules := buildToolbarRouteSnapshot(rules, hostRules, targets)
 
+	// Startup and restore can load saved config without calling SetAuthConfig.
+	// Use the same host for routing, toolbar decisions and cookie invalidation.
+	authConfig := h.AuthConfig
+	authConfig.AuthHost = normalizeRequestHost(authConfig.AuthHost)
 	return &requestSnapshot{
 		rules:                    rules,
 		rulesByLength:            rulesByLength,
@@ -619,7 +623,7 @@ func (h *Handler) buildRequestSnapshotLocked() *requestSnapshot {
 		toolbarHostRules:         toolbarHostRules,
 		defaultRoute:             h.DefaultRoute,
 		defaultRule:              defaultRule,
-		authConfig:               h.AuthConfig,
+		authConfig:               authConfig,
 		gatewayPortal:            models.NormalizeGatewayPortalConfig(h.GatewayPortal),
 		unmatchedRoute:           models.NormalizeGatewayUnmatchedRouteConfig(h.GatewayUnmatchedRoute),
 		proxyProtocolForce:       h.ProxyProtocolForce,

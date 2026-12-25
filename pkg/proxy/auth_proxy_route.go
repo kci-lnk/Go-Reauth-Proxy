@@ -66,8 +66,6 @@ func (h *Handler) handleAuthProxyRoute(w http.ResponseWriter, r *http.Request, s
 
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	proxy.BufferPool = sharedProxyBufferPool
-	transport := h.authTransport()
-	proxy.Transport = h.monitoredTransport(transport)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if h.handleAuthUnmatchedError(w, r, err) {
 			return
@@ -94,6 +92,6 @@ func (h *Handler) handleAuthProxyRoute(w http.ResponseWriter, r *http.Request, s
 		return nil
 	}
 
-	serveReverseProxyWithResponseCoalescing(proxy, w, r)
+	h.serveTargetProxy(proxy, w, r, true)
 	return true
 }

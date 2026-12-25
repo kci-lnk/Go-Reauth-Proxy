@@ -15,7 +15,23 @@ import (
 )
 
 func TestHTTP3AuthUnmatchedAbortsOnlyCurrentStream(t *testing.T) {
+	testHTTP3AuthStreamReset(t, "/missing", models.GatewayUnmatchedRouteConfig{
+		Behavior: models.GatewayUnmatchedRouteBehaviorResetConnection,
+	})
+}
+
+func TestHTTP3AuthUpstreamFailureAbortsOnlyCurrentStream(t *testing.T) {
+	testHTTP3AuthStreamReset(t, "/assets/interrupted.js", models.GatewayUnmatchedRouteConfig{
+		UpstreamErrorDetail: models.GatewayUpstreamErrorDetailResetConnection,
+	})
+}
+
+func testHTTP3AuthStreamReset(t *testing.T, failedPath string, cfg models.GatewayUnmatchedRouteConfig) {
+	t.Helper()
 	_, h, addr := http3Fixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/interrupted.js" {
+			panic(http.ErrAbortHandler)
+		}
 		if r.URL.Path == "/missing" {
 			w.Header().Set("X-Fn-Knock-Auth-Route-Unmatched", "1")
 			w.WriteHeader(http.StatusNotFound)
@@ -37,9 +53,7 @@ func TestHTTP3AuthUnmatchedAbortsOnlyCurrentStream(t *testing.T) {
 	if err := h.SetAuthConfig(auth); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.SetGatewayUnmatchedRouteConfig(models.GatewayUnmatchedRouteConfig{
-		Behavior: models.GatewayUnmatchedRouteBehaviorResetConnection,
-	}); err != nil {
+	if _, err := h.SetGatewayUnmatchedRouteConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -52,9 +66,9 @@ func TestHTTP3AuthUnmatchedAbortsOnlyCurrentStream(t *testing.T) {
 	transport := &http3.Transport{}
 	defer transport.Close()
 	client := &http.Client{Transport: transport.NewClientConn(conn), Timeout: 5 * time.Second}
-	if resp, err := client.Get("https://app.example.test/missing"); err == nil {
+	if resp, err := client.Get("https://app.example.test" + failedPath); err == nil {
 		resp.Body.Close()
-		t.Fatal("unmatched auth route returned an HTTP/3 response")
+		t.Fatal("failed auth route returned an HTTP/3 response")
 	}
 	resp, err := client.Get("https://app.example.test/login")
 	if err != nil {

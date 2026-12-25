@@ -6435,10 +6435,6 @@ func (h *Handler) proxyToHostLocationTarget(w http.ResponseWriter, r *http.Reque
 	targetURL := targetRuntime.targetURL
 	transportTargetURL := targetRuntime.transportURL
 
-	transport := h.proxyTransport
-	if transport == nil {
-		transport = newProxyTransport()
-	}
 	targetSupportsHTMLFeatures := targetRuntime.supportsHTMLFeatures
 	omitForwardedHeaders := h.shouldOmitForwardedHeadersKey(targetRuntime.policyKey)
 	preserveHost := matchedRule.PreserveHost && !h.shouldOmitPreserveHostKey(targetRuntime.policyKey)
@@ -6446,10 +6442,8 @@ func (h *Handler) proxyToHostLocationTarget(w http.ResponseWriter, r *http.Reque
 	suppressToolbarForUA := response.ShouldSuppressToolbarForUserAgent(r.UserAgent())
 	toolbarCandidate := targetSupportsHTMLFeatures && gatewayPortalEnabled && authResult.authenticated && !matchedRule.SuppressToolbar && !authResult.suppressToolbar && !suppressToolbarForUA
 	isAuthHostProxy := snapshot.authConfig.AuthHost != "" && normalizeRequestHost(matchedRule.Host) == snapshot.authConfig.AuthHost
-	trustedAuthTarget := isAuthHostProxy && isInternalAuthTarget(transportTargetURL, snapshot.authConfig.AuthPort)
-	if trustedAuthTarget {
-		transport = h.authTransport()
-	}
+	internalAuth := isInternalAuthTarget(transportTargetURL, snapshot.authConfig.AuthPort)
+	trustedAuthTarget := isAuthHostProxy && internalAuth
 	if event := debugProxyEvent("reverse_proxy_start", requestID); event != nil {
 		event.Str("route_type", "host_location").
 			Str("route_key", logger.SanitizeLogString(hostLocationRouteKey(&matchedRule, &location))).
@@ -6473,7 +6467,6 @@ func (h *Handler) proxyToHostLocationTarget(w http.ResponseWriter, r *http.Reque
 	locationPath, stripPath, rewriteHTML := location.Path, location.StripPath, location.RewriteHTML
 
 	proxy := &httputil.ReverseProxy{
-		Transport:  h.monitoredTransport(transport),
 		BufferPool: sharedProxyBufferPool,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			applyForwardedHeaderPolicy(pr.Out, pr.In, clientIP, omitForwardedHeaders)
@@ -6610,7 +6603,7 @@ func (h *Handler) proxyToHostLocationTarget(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	serveReverseProxyWithResponseCoalescing(proxy, w, r)
+	h.serveTargetProxy(proxy, w, r, internalAuth)
 }
 
 func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snapshot requestSnapshot, matchedRule models.HostRule, clientIP string, authResult authCheckResult, requestID string) {
@@ -6632,10 +6625,6 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 	targetURL := targetRuntime.targetURL
 	transportTargetURL := targetRuntime.transportURL
 
-	transport := h.proxyTransport
-	if transport == nil {
-		transport = newProxyTransport()
-	}
 	targetSupportsHTMLFeatures := targetRuntime.supportsHTMLFeatures
 	omitForwardedHeaders := h.shouldOmitForwardedHeadersKey(targetRuntime.policyKey)
 	preserveHost := matchedRule.PreserveHost && !h.shouldOmitPreserveHostKey(targetRuntime.policyKey)
@@ -6649,10 +6638,8 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 	suppressToolbarForUA := response.ShouldSuppressToolbarForUserAgent(r.UserAgent())
 	toolbarCandidate := targetSupportsHTMLFeatures && gatewayPortalEnabled && authResult.authenticated && !matchedRule.SuppressToolbar && !authResult.suppressToolbar && !suppressToolbarForUA
 	isAuthHostProxy := snapshot.authConfig.AuthHost != "" && normalizeRequestHost(matchedRule.Host) == snapshot.authConfig.AuthHost
-	trustedAuthTarget := isAuthHostProxy && isInternalAuthTarget(transportTargetURL, snapshot.authConfig.AuthPort)
-	if trustedAuthTarget {
-		transport = h.authTransport()
-	}
+	internalAuth := isInternalAuthTarget(transportTargetURL, snapshot.authConfig.AuthPort)
+	trustedAuthTarget := isAuthHostProxy && internalAuth
 	if event := debugProxyEvent("reverse_proxy_start", requestID); event != nil {
 		event.Str("route_type", "host_rule").
 			Str("route_key", logger.SanitizeLogString(matchedRule.Host)).
@@ -6672,7 +6659,6 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 	basicAuth, host, targetPathMode := matchedRule.BasicAuth, matchedRule.Host, matchedRule.TargetPathMode
 
 	proxy := &httputil.ReverseProxy{
-		Transport:  h.monitoredTransport(transport),
 		BufferPool: sharedProxyBufferPool,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			applyForwardedHeaderPolicy(pr.Out, pr.In, clientIP, omitForwardedHeaders)
@@ -6791,7 +6777,7 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 		return
 	}
 
-	serveReverseProxyWithResponseCoalescing(proxy, w, r)
+	h.serveTargetProxy(proxy, w, r, internalAuth)
 }
 
 func (h *Handler) proxyToRuleTarget(w http.ResponseWriter, r *http.Request, snapshot requestSnapshot, matchedRule models.Rule, clientIP string, authResult authCheckResult, requestID string) {
@@ -6813,10 +6799,6 @@ func (h *Handler) proxyToRuleTarget(w http.ResponseWriter, r *http.Request, snap
 	targetURL := targetRuntime.targetURL
 	transportTargetURL := targetRuntime.transportURL
 
-	transport := h.proxyTransport
-	if transport == nil {
-		transport = newProxyTransport()
-	}
 	trustedAuthTarget := isInternalAuthTarget(transportTargetURL, snapshot.authConfig.AuthPort)
 	targetSupportsHTMLFeatures := targetRuntime.supportsHTMLFeatures
 	preserveHost := !h.shouldOmitPreserveHostKey(targetRuntime.policyKey)
@@ -6841,7 +6823,6 @@ func (h *Handler) proxyToRuleTarget(w http.ResponseWriter, r *http.Request, snap
 	showSelectLink := authenticated && snapshot.gatewayPortal.IsSelectPageEnabled()
 
 	proxy := &httputil.ReverseProxy{
-		Transport:  h.monitoredTransport(transport),
 		BufferPool: sharedProxyBufferPool,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			applyForwardedHeaderPolicy(pr.Out, pr.In, clientIP, false)
@@ -6973,5 +6954,5 @@ func (h *Handler) proxyToRuleTarget(w http.ResponseWriter, r *http.Request, snap
 		return
 	}
 
-	serveReverseProxyWithResponseCoalescing(proxy, w, r)
+	h.serveTargetProxy(proxy, w, r, trustedAuthTarget)
 }

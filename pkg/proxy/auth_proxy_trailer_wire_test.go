@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,9 @@ func TestAuthenticatedBusinessProxyPreservesOrdinaryTrailersWithoutTraceLeakOnWi
 
 func testAuthenticatedBusinessProxyTrailers(t *testing.T, upstreamProtocol, downstreamProtocol int, announced bool, contentType string) {
 	t.Helper()
-	traceNames := []string{traceIDHeader, "Traceparent", "B3", "X-B3-SpanId", "X-Custom-Trace-Token"}
+	const lateTrace = "X-Custom-Trace-Token"
+	announcedTraces := []string{traceIDHeader, "Traceparent", "B3", "X-B3-SpanId", "X-Trace-Id"}
+	traceNames := append(announcedTraces, lateTrace)
 	const payload = "authenticated business response\n"
 	release := make(chan struct{})
 	releaseUpstream := sync.OnceFunc(func() { close(release) })
@@ -41,11 +44,12 @@ func testAuthenticatedBusinessProxyTrailers(t *testing.T, upstreamProtocol, down
 		actualUpstreamProtocol.Store(int32(r.ProtoMajor))
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("X-Application-ID", "business-app")
+		w.Header()["X-Trace-Format"] = []string{"json", "text"}
 		for _, name := range traceNames {
 			w.Header().Set(name, "private-response-header")
 		}
 		if announced {
-			w.Header().Set("Trailer", "Digest, X-Checksum, "+strings.Join(traceNames[:4], ", "))
+			w.Header().Set("Trailer", "Digest, X-Checksum, X-Trace-Result, "+strings.Join(announcedTraces, ", "))
 		}
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
@@ -62,14 +66,15 @@ func testAuthenticatedBusinessProxyTrailers(t *testing.T, upstreamProtocol, down
 		if !announced {
 			prefix = http.TrailerPrefix
 		}
+		w.Header().Set(prefix+"X-Trace-Result", "complete")
 		w.Header().Set(prefix+"Digest", "sha-256=ordinary-digest")
 		w.Header().Set(prefix+"X-Checksum", "ordinary-checksum")
-		for _, name := range traceNames[:4] {
+		for _, name := range announcedTraces {
 			w.Header().Set(prefix+name, "private-trailer")
 		}
 		// Always include names discovered only when the body reaches EOF.
 		w.Header().Set(http.TrailerPrefix+"X-Late-Checksum", "ordinary-late-checksum")
-		w.Header().Set(http.TrailerPrefix+traceNames[4], "private-late-trailer")
+		w.Header().Set(http.TrailerPrefix+lateTrace, "private-late-trailer")
 	}))
 	upstream.EnableHTTP2 = upstreamProtocol == 2
 	if upstreamProtocol == 2 {
@@ -141,10 +146,13 @@ func testAuthenticatedBusinessProxyTrailers(t *testing.T, upstreamProtocol, down
 	if got := actualUpstreamProtocol.Load(); got != int32(upstreamProtocol) {
 		t.Fatalf("upstream protocol = HTTP/%d, want HTTP/%d", got, upstreamProtocol)
 	}
+	if got := response.Header.Values("X-Trace-Format"); !slices.Equal(got, []string{"json", "text"}) {
+		t.Errorf("X-Trace-Format = %q, want both application values", got)
+	}
 	if response.Header.Get("X-Application-ID") != "business-app" {
 		t.Fatal("ordinary application header was not preserved")
 	}
-	for name, want := range map[string]string{"Digest": "sha-256=ordinary-digest", "X-Checksum": "ordinary-checksum", "X-Late-Checksum": "ordinary-late-checksum"} {
+	for name, want := range map[string]string{"X-Trace-Result": "complete", "Digest": "sha-256=ordinary-digest", "X-Checksum": "ordinary-checksum", "X-Late-Checksum": "ordinary-late-checksum"} {
 		if got := response.Trailer.Get(name); got != want {
 			t.Errorf("ordinary trailer %s = %q, want %q", name, got, want)
 		}

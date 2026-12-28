@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/net/http/httpguts"
 )
 
 const (
@@ -483,29 +481,6 @@ func serveReverseProxyWithResponseCoalescing(proxy *httputil.ReverseProxy, w htt
 
 	writer := newProxyResponseCoalescer(w)
 	serveReverseProxyWithResponseCoalescer(proxy, writer, r)
-}
-
-// Older fnOS sync servers acknowledge registration by echoing the client's
-// trace ID. Never expose an upstream-generated ID or a second value.
-func filterProxyTraceHeaders(r *http.Request, resp *http.Response) {
-	const key = "X-Trace-Id"
-	var echo string
-	if resp.StatusCode == http.StatusSwitchingProtocols && r.Method == http.MethodGet &&
-		r.URL.EscapedPath() == "/sync/event/register" &&
-		strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
-		httpguts.HeaderValuesContainsToken(r.Header.Values("Connection"), "upgrade") &&
-		strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") &&
-		httpguts.HeaderValuesContainsToken(resp.Header.Values("Connection"), "upgrade") {
-		in, out := r.Header.Values(key), resp.Header.Values(key)
-		if len(in) == 1 && len(out) == 1 && in[0] == out[0] &&
-			strings.TrimSpace(in[0]) != "" && !strings.Contains(in[0], ",") {
-			echo = in[0]
-		}
-	}
-	stripTraceResponseHeaders(resp.Header)
-	if echo != "" {
-		resp.Header.Set(key, echo)
-	}
 }
 
 func serveReverseProxyWithResponseCoalescer(proxy *httputil.ReverseProxy, writer *proxyResponseCoalescer, r *http.Request) {

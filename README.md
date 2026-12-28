@@ -293,6 +293,12 @@ HTTP/2 上游连接连续 30 秒未收到帧时，网关发送 PING；10 秒内�
 
 探活失败通过运行诊断日志记录 `component=proxy`、`event=http2_upstream_healthcheck_failed`、`reason_code=conn_close_lost_ping`，使用现有日志的重复事件聚合机制。部署新版本后新建的 Transport 默认启用，无需配置迁移。此机制处理连接失去响应，不能解决仍能回应 PING 的上游应用卡顿。
 
+### 反向代理响应头
+
+网关按完整字段名过滤已知追踪头，忽略大小写。普通响应头和 Trailer 使用[同一份名单](pkg/proxy/trace_id.go)。名称含 `trace` 的其他业务字段会透传。若上游使用自定义追踪头传递内部信息，请在上游移除该字段，或将其完整名称加入名单并补充回归测试。
+
+飞牛同步的旧版客户端需要 `X-Trace-Id` 回显。仅当实际转发到上游的路径为 `GET /sync/event/register`，且 WebSocket 握手返回 101 时，网关才允许回显。客户端请求、上游请求和上游响应必须各有一个完全相同的非空值，且值中不能包含逗号。此例外不适用于 Trailer。
+
 ### 上游连接失败诊断
 
 三类反向代理路由失败时默认向 `runtime/logs/gateway.jsonl` 写入 `event=upstream_failure`，不需要开启控制台或调试日志。`reason_code` 区分连接不可用、DNS、超时、EOF 和重置；`fields` 包含目标 origin（协议、主机和端口）、服务端生成的 `trace_id`、路由类型、连接阶段，以及可用时的实际 TCP 地址、系统 errno 和规范化错误类别。未知错误不记录原文。取消请求不产生此告警，错误响应和重试策略保持不变。

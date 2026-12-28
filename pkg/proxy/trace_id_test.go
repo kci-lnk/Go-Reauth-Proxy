@@ -11,17 +11,22 @@ import (
 	"go-reauth-proxy/pkg/models"
 )
 
-func TestTraceResponseHeaderClassificationMatchesLegacy(t *testing.T) {
-	for _, name := range []string{"Content-Type", "Content-Length", "Trailer", " X-Custom-TrAcE-Token ", "trailer:X-B3-SpanId", "Trailer: B3", "x-b3-sampled", "X-Ot-Span-Context", "X-TRACE-\u212a", "X-TR\u212aCE", "Trailer:X-Application-ID"} {
-		legacy := strings.ToLower(strings.TrimSpace(name))
-		legacy = strings.TrimSpace(strings.TrimPrefix(legacy, strings.ToLower(http.TrailerPrefix)))
-		want := strings.Contains(legacy, "trace")
-		switch legacy {
-		case "b3", "x-b3-spanid", "x-b3-parentspanid", "x-b3-sampled", "x-b3-flags", "x-ot-span-context":
-			want = true
+func TestTraceResponseHeaderClassification(t *testing.T) {
+	for _, name := range []string{
+		traceIDHeader, "X-Fn-Knock-Trace-Signature", "X-Fn-Knock-WAF-Trace-ID", "X-Fn-Knock-Scanner-Trace",
+		"Traceparent", "Tracestate", "B3", "X-B3-TraceId", "X-B3-SpanId", "X-B3-ParentSpanId", "X-B3-Sampled",
+		"X-B3-Flags", "X-Ot-Span-Context", "Uber-Trace-Id", "X-Amzn-Trace-Id", "X-Cloud-Trace-Context",
+		"X-Datadog-Trace-Id", "X-Trace-Id", "X-Internal-Trace", "X-Custom-Trace-Token",
+	} {
+		for _, key := range []string{name, strings.ToUpper(name), " trailer: " + strings.ToLower(name) + " "} {
+			if !isTraceResponseHeader(key) {
+				t.Errorf("failed to filter %q", key)
+			}
 		}
-		if got := isTraceResponseHeader(name); got != want {
-			t.Errorf("header %q = %v, want %v", name, got, want)
+	}
+	for _, name := range []string{"Content-Type", "Trailer", "X-Trace-Format", "X-Trace-Id-Version", "Trailer:X-Trace-Result", "X-Sync-Server-Response", "X-B3-SpanId-Format"} {
+		if isTraceResponseHeader(name) {
+			t.Errorf("unexpectedly filtered %q", name)
 		}
 	}
 	if allocations := testing.AllocsPerRun(100, func() {

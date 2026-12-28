@@ -314,6 +314,12 @@ func TestClassifierCleanupNftCompatibility(t *testing.T) {
 		if err := m.removeUnusedChain(table, "FNK-NATIVE-TEST"); err == nil {
 			t.Fatal("genuinely incompatible chain was removed")
 		}
+		withoutNft := NewManager(Options{})
+		withoutNft.runner = execRunner{}
+		withoutNft.nftCommand = ""
+		if err := withoutNft.removeUnusedChain(table, "FNK-NATIVE-TEST"); err == nil {
+			t.Fatal("incompatible chain treated as absent without nft")
+		}
 		after, err := exec.Command("nft", "-j", "list", "chain", family, "filter", "FNK-NATIVE-TEST").CombinedOutput()
 		check(err)
 		if string(before) != string(after) {

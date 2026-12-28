@@ -177,12 +177,19 @@ func TestSmallSSHPolicyRemovesOldActionsBeforeClassifier(t *testing.T) {
 
 type incompatibleChainRunner struct {
 	recordingIptablesRunner
-	listing, diagnostic string
-	nftErr              error
-	nftCalls            int
+	listing, diagnostic, version string
+	versionErr                   error
+	nftErr                       error
+	nftCalls                     int
 }
 
 func (r *incompatibleChainRunner) CombinedOutput(command string, args ...string) ([]byte, error) {
+	if len(args) == 1 && args[0] == "--version" {
+		return []byte(r.version), r.versionErr
+	}
+	if len(args) == 1 && args[0] == "-S" {
+		return []byte(r.listing), r.nftErr
+	}
 	if command == "nft" {
 		r.nftCalls++
 		if strings.Join(args, " ") != "-j list chains ip" && strings.Join(args, " ") != "-j list chains ip6" {
@@ -236,5 +243,70 @@ func TestIncompatibleChainRequiresConfirmedAbsence(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestUnsupportedChainInspectionRequiresNftBackendAndConfirmedAbsence(t *testing.T) {
+	const empty = `{"nftables":[]}`
+	for _, table := range []string{"iptables", "ip6tables"} {
+		family := "ip"
+		if table == "ip6tables" {
+			family = "ip6"
+		}
+		version := table + " v1.8.10 (nf_tables)\n"
+		present := `{"nftables":[{"chain":{"family":"` + family + `","table":"filter","name":"DOCKER-USER"}}]}`
+		for _, tc := range []struct {
+			name, version, listing string
+			versionErr             error
+			nftCalls               int
+			missing                bool
+		}{
+			{"absent", version, empty, nil, 1, true},
+			{"present", version, present, nil, 1, false},
+			{"bad listing", version, "{", nil, 1, false},
+			{"legacy", table + " v1.8.10 (legacy)", empty, nil, 0, false},
+			{"unknown backend", "", empty, nil, 0, false},
+			{"version failure", version, empty, errors.New("exit status 1"), 0, false},
+		} {
+			t.Run(table+"/"+tc.name, func(t *testing.T) {
+				r := &incompatibleChainRunner{
+					diagnostic: table + ": Operation not supported.\n",
+					version:    tc.version, versionErr: tc.versionErr, listing: tc.listing,
+				}
+				m := newClassifierTestManager(r)
+				err := m.deleteParentJumpsToChain(table, "DOCKER-USER", m.Chain)
+				if (err == nil) != tc.missing || r.nftCalls != tc.nftCalls || len(r.restores) != 0 {
+					t.Fatalf("err=%v, nft calls=%d, restores=%v", err, r.nftCalls, r.restores)
+				}
+				if err != nil && !strings.Contains(err.Error(), "Operation not supported") {
+					t.Fatalf("original error lost: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestIncompatibleChainWithoutNftRequiresCompleteListing(t *testing.T) {
+	const policies = "-P INPUT ACCEPT\n-P FORWARD DROP\n-P OUTPUT ACCEPT\n"
+	for _, tc := range []struct {
+		name, listing string
+		err           error
+		missing       bool
+	}{
+		{"absent", policies + "-N OTHER\n-A INPUT -j OTHER\n", nil, true},
+		{"present", policies + "-N FN-KNOCK-SSH\n", nil, false},
+		{"partial", "-P INPUT ACCEPT\n", nil, false},
+		{"warning", "# Table contains incompatible base-chains\n" + policies, nil, false},
+		{"failed", policies, errors.New("exit status 1"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &incompatibleChainRunner{diagnostic: "iptables v1.8.9 (nf_tables): chain `FN-KNOCK-SSH' in table `filter' is incompatible, use 'nft' tool.", listing: tc.listing, nftErr: tc.err}
+			m := newClassifierTestManager(r)
+			m.nftCommand = ""
+			_, exists, err := m.chainRulesIfExists("iptables", DefaultSSHFirewallChain)
+			if exists || (err == nil) != tc.missing || r.nftCalls != 0 {
+				t.Fatalf("exists=%v, err=%v, nft calls=%d", exists, err, r.nftCalls)
+			}
+		})
 	}
 }

@@ -6,38 +6,89 @@ import (
 	"strings"
 )
 
-// Query only our chains, not the entire filter table (which may contain native
-// nft expressions from other applications). Missing chains are expected on a
-// first installation; permission and other inspection failures must propagate.
+// Query the requested chain first. Missing chains are expected on a first
+// installation; permission and other inspection failures must propagate.
 func (m *Manager) chainRulesIfExists(table, chain string) (string, bool, error) {
 	output, err := m.runTableOutput(table, "-S", chain)
 	if err == nil {
 		return output, true, nil
 	}
-	message := strings.ToLower(err.Error())
+	message := strings.ToLower(strings.TrimSpace(output))
 	for _, fatal := range []string{"permission denied", "operation not permitted", "resource temporarily unavailable", "xtables lock"} {
 		if strings.Contains(message, fatal) {
 			return "", false, err
 		}
 	}
-	// iptables-nft 1.8.9 can report an absent chain as incompatible. Do not
-	// suppress that diagnostic unless nft independently confirms its absence;
-	// an existing chain with native expressions still needs to fail closed.
-	if m.nftCommand != "" && strings.Contains(message, "(nf_tables)") &&
-		strings.Contains(message, "chain `"+strings.ToLower(chain)+"' in table `filter' is incompatible, use 'nft' tool") {
+	// An unrelated native chain can make iptables-nft reject -S for an
+	// absent chain. Never infer absence from this diagnostic alone.
+	if m.nftChainQueryUnsupported(table, chain, message) {
+		if m.nftCommand == "" {
+			if m.filterListingConfirmsAbsence(table, chain) {
+				return "", false, nil
+			}
+			return "", false, err
+		}
 		exists, inspectErr := m.nftFilterChainExists(table, chain)
 		if inspectErr != nil {
 			return "", false, fmt.Errorf("%w; verifying chain with nft: %v", err, inspectErr)
 		}
-		if !exists {
-			return "", false, nil
+		if exists {
+			return "", false, err
 		}
+		return "", false, nil
 	}
 	if strings.Contains(message, "no chain/target/match by that name") ||
 		(strings.Contains(message, "chain") && strings.Contains(message, "does not exist")) {
 		return "", false, nil
 	}
 	return "", false, err
+}
+
+func (m *Manager) nftChainQueryUnsupported(table, chain, message string) bool {
+	if strings.Contains(message, "(nf_tables)") &&
+		strings.Contains(message, "chain `"+strings.ToLower(chain)+"' in table `filter' is incompatible, use 'nft' tool") {
+		return true
+	}
+	// The generic diagnostic does not identify the backend. A legacy chain
+	// cannot be ruled out by inspecting nftables, even if nft is installed.
+	if m.nftCommand == "" || message != table+": operation not supported." {
+		return false
+	}
+	version, err := m.runTableOutput(table, "--version")
+	return err == nil && strings.HasSuffix(strings.TrimSpace(version), "(nf_tables)")
+}
+
+// Without the nft CLI, iptables-nft 1.8.9 can still list a compatible
+// filter table even when -S <missing chain> reports incompatibility. Reject
+// partial listings: skipped native chains produce warnings even on exit 0.
+func (m *Manager) filterListingConfirmsAbsence(table, chain string) bool {
+	output, err := m.runner.CombinedOutput(table, "-S")
+	if err != nil {
+		return false
+	}
+	policies := map[string]bool{"INPUT": false, "FORWARD": false, "OUTPUT": false}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(output)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] == chain {
+			return false
+		}
+		switch fields[0] {
+		case "-P":
+			seen, known := policies[fields[1]]
+			if !known || seen || len(fields) != 3 || (fields[2] != "ACCEPT" && fields[2] != "DROP") {
+				return false
+			}
+			policies[fields[1]] = true
+		case "-N":
+			if len(fields) != 2 {
+				return false
+			}
+		case "-A":
+		default:
+			return false
+		}
+	}
+	return policies["INPUT"] && policies["FORWARD"] && policies["OUTPUT"]
 }
 
 func (m *Manager) nftFilterChainExists(table, chain string) (bool, error) {

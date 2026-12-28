@@ -304,7 +304,7 @@ func (m *Manager) runTableOutput(table string, args ...string) (string, error) {
 				Str("error", logger.SanitizeLogString(err.Error())).
 				Send()
 		}
-		return "", fmt.Errorf("%s command failed: %s, output: %s", table, strings.Join(args, " "), string(output))
+		return string(output), fmt.Errorf("%s command failed: %s, output: %s", table, strings.Join(args, " "), string(output))
 	}
 	return string(output), nil
 }

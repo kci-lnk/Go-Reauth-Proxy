@@ -662,7 +662,7 @@ func (h *Handler) clearAuthCache() { h.resetAuthCaches(false) }
 
 // InvalidateAuthorizations also fences decisions already read by a request.
 // Ordinary Set-Cookie invalidation must not cancel unrelated requests.
-func (h *Handler) InvalidateAuthorizations() { h.resetAuthCaches(true) }
+func (h *Handler) InvalidateAuthorizations() { h.resetAuthCaches(true); h.revokeP2P() }
 
 func (h *Handler) resetAuthCaches(revoke bool) {
 	authCache := &h.authCache

@@ -14,6 +14,7 @@ var commonGatewayCapabilities = []string{
 	"deep_monitor_v1",
 	"lifecycle",
 	"runtime_info_v1",
+	"webrtc_body_v1",
 	"memory_control_v1",
 	"host_rule_groups_v1",
 	"compiled_visibility_ipset_v1",

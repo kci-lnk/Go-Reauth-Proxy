@@ -22,6 +22,7 @@ import (
 	"go-reauth-proxy/pkg/logger"
 
 	"go-reauth-proxy/pkg/models"
+	"go-reauth-proxy/pkg/p2p"
 	"go-reauth-proxy/pkg/response"
 	"go-reauth-proxy/pkg/rpcbridge"
 	"go-reauth-proxy/pkg/staticserve"
@@ -105,6 +106,7 @@ func (p *proxyBufferPool) Put(buf []byte) {
 var sharedProxyBufferPool = newProxyBufferPool(proxyCopyBufferSize)
 
 type Handler struct {
+	p2pManager              atomic.Pointer[p2p.Manager]
 	mu                      sync.RWMutex
 	listenerChangeMu        sync.Mutex
 	wafChangeMu             sync.Mutex
@@ -724,6 +726,7 @@ func copyHostRules(rules []models.HostRule) []models.HostRule {
 			staticConfig.IndexFiles = append([]string(nil), rule.StaticServe.IndexFiles...)
 			copied[i].StaticServe = &staticConfig
 		}
+		copied[i].P2PStunURLs = append([]string(nil), rule.P2PStunURLs...)
 		copied[i].Availability = copyHostRuleAvailability(rule.Availability)
 		copied[i].Visibility.CIDRs = append([]string(nil), rule.Visibility.CIDRs...)
 		copied[i].AdvancedAuth.Groups = make([]models.AdvancedAuthGroup, len(rule.AdvancedAuth.Groups))
@@ -2298,6 +2301,7 @@ func (h *Handler) ResetAllData(resetConfig *config.AppConfig) error {
 		h.wafRuntime.CommitPrepared(preparedWAF)
 	}
 	h.Rules = []models.Rule{}
+	h.revokeP2P()
 	h.HostRules = []models.HostRule{}
 	h.VisibilityPolicies = map[string]models.CompiledIPSet{}
 	h.StreamRules = []models.StreamRule{}
@@ -3646,6 +3650,7 @@ func (h *Handler) AddHostRule(newRule models.HostRule) error {
 		h.mu.Unlock()
 		return err
 	}
+	h.revokeP2PForRuleChangeLocked(nextRules, candidatePolicies)
 	h.HostRules = nextRules
 	h.VisibilityPolicies = candidatePolicies
 	h.compiledVisibilityPolicies = candidateSets
@@ -3813,6 +3818,7 @@ func (h *Handler) SetHostRulesBundle(
 		h.mu.Unlock()
 		return err
 	}
+	h.revokeP2PForRuleChangeLocked(normalizedRules, candidatePolicies)
 	h.HostRules = normalizedRules
 	h.VisibilityPolicies = candidatePolicies
 	h.compiledVisibilityPolicies = candidateSets
@@ -3849,6 +3855,7 @@ func (h *Handler) FlushHostRules() error {
 		h.mu.Unlock()
 		return err
 	}
+	h.revokeP2P()
 	h.HostRules = nextRules
 	h.VisibilityPolicies = nextPolicies
 	h.compiledVisibilityPolicies = nextSets
@@ -4948,6 +4955,9 @@ func (m *requestTrafficMetrics) add5xx() {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	peerKey, bodyKey := r.Header.Get(p2p.ConnectionHeader), r.Header.Get(p2p.RequestHeader)
+	r.Header.Del(p2p.ConnectionHeader)
+	r.Header.Del(p2p.RequestHeader)
 	diagnostics.BeginProxyRequest()
 	defer diagnostics.EndProxyRequest()
 	start := time.Now()
@@ -5868,6 +5878,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			accessEntry.AuthDecision = authResult.decision
 		}
 		applyAuthResultToLogEntry(&accessEntry, authResult)
+		var acceleration p2pRequest
+		if matchedHostRule.P2PEnabled || strings.HasPrefix(r.URL.Path, p2p.Prefix) {
+			eligible := accessEntry.AuthRequired && matchedHostRule.UseAuth && !staticTarget && matchedHostLocation == nil && fnosConnect == nil && matchedHostRule.Host != snapshot.authConfig.AuthHost
+			var handled bool
+			acceleration, handled = h.prepareP2P(w, r, matchedHostRule, clientIP, routedBackend, peerKey, bodyKey, eligible)
+			if handled {
+				return
+			}
+		}
 		if matchedHostLocation != nil {
 			if event := debugProxyEvent("host_location_selected", requestID); event != nil {
 				event.Str("route_key", logger.SanitizeLogString(hostLocationRouteKey(matchedHostRule, matchedHostLocation))).
@@ -5908,7 +5927,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		h.proxyToHostTarget(w, r, snapshot, *matchedHostRule, clientIP, authResult, requestID)
+		h.proxyToHostTarget(w, r, snapshot, *matchedHostRule, clientIP, authResult, requestID, acceleration)
 		return
 	}
 	if matchedRule == nil {
@@ -6606,7 +6625,7 @@ func (h *Handler) proxyToHostLocationTarget(w http.ResponseWriter, r *http.Reque
 	h.serveTargetProxy(proxy, w, r, internalAuth)
 }
 
-func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snapshot requestSnapshot, matchedRule models.HostRule, clientIP string, authResult authCheckResult, requestID string) {
+func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snapshot requestSnapshot, matchedRule models.HostRule, clientIP string, authResult authCheckResult, requestID string, acceleration p2pRequest) {
 	if trace := deepMonitorFromRequest(r); trace != nil {
 		trace.setConnectionIdentity(clientIP, authResult)
 	}
@@ -6691,7 +6710,7 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 				}
 			}
 
-			if toolbarCandidate {
+			if toolbarCandidate || acceleration.inject {
 				prepareToolbarProxyRequest(pr.Out)
 			}
 			if event := debugProxyEvent("reverse_proxy_rewrite", requestID); event != nil {
@@ -6736,7 +6755,11 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 			}
 		}
 
-		needsToolbar := toolbarCandidate
+		resp.Header.Del("X-Fn-P2p")
+		if acceleration.peer != nil && acceleration.peer.Divert(r.Context(), resp, acceleration.request) {
+			return nil
+		}
+		needsToolbar := toolbarCandidate || acceleration.inject
 		if event := debugProxyEvent("reverse_proxy_response", requestID); event != nil {
 			event.Str("route_type", "host_rule").
 				Int("status", resp.StatusCode).
@@ -6753,7 +6776,14 @@ func (h *Handler) proxyToHostTarget(w http.ResponseWriter, r *http.Request, snap
 		return maybeMutateHTMLProxyResponse(resp, htmlResponseMutationOptions{
 			toolbar: needsToolbar,
 			toolbarHTML: func() string {
-				return response.GenerateToolbarBootstrap()
+				var html string
+				if toolbarCandidate {
+					html = response.GenerateToolbarBootstrap()
+				}
+				if acceleration.inject {
+					html += `<script defer src="/__fnknock_p2p__/v1/bootstrap.js"></script>`
+				}
+				return html
 			},
 			requestID: requestID,
 			routeType: "host_rule",

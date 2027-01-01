@@ -20,6 +20,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	GatewayControlService_GetP2PStats_FullMethodName                      = "/fnknock.v1.GatewayControlService/GetP2PStats"
 	GatewayControlService_InvalidateAuthCache_FullMethodName              = "/fnknock.v1.GatewayControlService/InvalidateAuthCache"
 	GatewayControlService_GetServerInfo_FullMethodName                    = "/fnknock.v1.GatewayControlService/GetServerInfo"
 	GatewayControlService_GetRuntimeInfo_FullMethodName                   = "/fnknock.v1.GatewayControlService/GetRuntimeInfo"
@@ -84,6 +85,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type GatewayControlServiceClient interface {
+	GetP2PStats(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*P2PStats, error)
 	InvalidateAuthCache(ctx context.Context, in *AuthCacheBarrier, opts ...grpc.CallOption) (*AuthCacheBarrier, error)
 	GetServerInfo(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ServerInfo, error)
 	GetRuntimeInfo(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GatewayRuntimeInfo, error)
@@ -157,6 +159,16 @@ type gatewayControlServiceClient struct {
 
 func NewGatewayControlServiceClient(cc grpc.ClientConnInterface) GatewayControlServiceClient {
 	return &gatewayControlServiceClient{cc}
+}
+
+func (c *gatewayControlServiceClient) GetP2PStats(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*P2PStats, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(P2PStats)
+	err := c.cc.Invoke(ctx, GatewayControlService_GetP2PStats_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *gatewayControlServiceClient) InvalidateAuthCache(ctx context.Context, in *AuthCacheBarrier, opts ...grpc.CallOption) (*AuthCacheBarrier, error) {
@@ -745,6 +757,7 @@ func (c *gatewayControlServiceClient) SetCommonLocationExemptions(ctx context.Co
 // All implementations must embed UnimplementedGatewayControlServiceServer
 // for forward compatibility.
 type GatewayControlServiceServer interface {
+	GetP2PStats(context.Context, *emptypb.Empty) (*P2PStats, error)
 	InvalidateAuthCache(context.Context, *AuthCacheBarrier) (*AuthCacheBarrier, error)
 	GetServerInfo(context.Context, *emptypb.Empty) (*ServerInfo, error)
 	GetRuntimeInfo(context.Context, *emptypb.Empty) (*GatewayRuntimeInfo, error)
@@ -820,6 +833,9 @@ type GatewayControlServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedGatewayControlServiceServer struct{}
 
+func (UnimplementedGatewayControlServiceServer) GetP2PStats(context.Context, *emptypb.Empty) (*P2PStats, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetP2PStats not implemented")
+}
 func (UnimplementedGatewayControlServiceServer) InvalidateAuthCache(context.Context, *AuthCacheBarrier) (*AuthCacheBarrier, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method InvalidateAuthCache not implemented")
 }
@@ -1013,6 +1029,24 @@ func RegisterGatewayControlServiceServer(s grpc.ServiceRegistrar, srv GatewayCon
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&GatewayControlService_ServiceDesc, srv)
+}
+
+func _GatewayControlService_GetP2PStats_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayControlServiceServer).GetP2PStats(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GatewayControlService_GetP2PStats_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayControlServiceServer).GetP2PStats(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _GatewayControlService_InvalidateAuthCache_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -2066,6 +2100,10 @@ var GatewayControlService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "fnknock.v1.GatewayControlService",
 	HandlerType: (*GatewayControlServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetP2PStats",
+			Handler:    _GatewayControlService_GetP2PStats_Handler,
+		},
 		{
 			MethodName: "InvalidateAuthCache",
 			Handler:    _GatewayControlService_InvalidateAuthCache_Handler,

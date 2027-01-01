@@ -159,6 +159,8 @@ type HostRule struct {
 	GroupMetadataSet bool                  `json:"-"`
 	UseAuth          bool                  `json:"use_auth" example:"true"`
 	AccessMode       string                `json:"access_mode,omitempty" example:"login_first"`
+	P2PEnabled       bool                  `json:"p2p_enabled,omitempty"`
+	P2PStunURLs      []string              `json:"p2p_stun_urls,omitempty"`
 	SuppressToolbar  bool                  `json:"suppress_toolbar,omitempty" example:"false"`
 	PreserveHost     bool                  `json:"preserve_host,omitempty" example:"true"`
 	IsDefault        bool                  `json:"is_default,omitempty" example:"false"`

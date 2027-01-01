@@ -28,18 +28,18 @@ type ControlApiVersion int32
 
 const (
 	ControlApiVersion_CONTROL_API_VERSION_UNSPECIFIED ControlApiVersion = 0
-	ControlApiVersion_CONTROL_API_VERSION_CURRENT     ControlApiVersion = 29
+	ControlApiVersion_CONTROL_API_VERSION_CURRENT     ControlApiVersion = 30
 )
 
 // Enum value maps for ControlApiVersion.
 var (
 	ControlApiVersion_name = map[int32]string{
 		0:  "CONTROL_API_VERSION_UNSPECIFIED",
-		29: "CONTROL_API_VERSION_CURRENT",
+		30: "CONTROL_API_VERSION_CURRENT",
 	}
 	ControlApiVersion_value = map[string]int32{
 		"CONTROL_API_VERSION_UNSPECIFIED": 0,
-		"CONTROL_API_VERSION_CURRENT":     29,
+		"CONTROL_API_VERSION_CURRENT":     30,
 	}
 )
 
@@ -186,6 +186,8 @@ const (
 	HttpAuthMode_HTTP_AUTH_MODE_PREFLIGHT_AND_VERIFY HttpAuthMode = 3
 	// Read-only host-scoped grant/probe inspection; never issues or renews.
 	HttpAuthMode_HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT HttpAuthMode = 4
+	// Read-only session inspection independent of IP or share grants.
+	HttpAuthMode_HTTP_AUTH_MODE_INSPECT_P2P_SESSION HttpAuthMode = 5
 )
 
 // Enum value maps for HttpAuthMode.
@@ -196,6 +198,7 @@ var (
 		2: "HTTP_AUTH_MODE_VERIFY_ONLY",
 		3: "HTTP_AUTH_MODE_PREFLIGHT_AND_VERIFY",
 		4: "HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT",
+		5: "HTTP_AUTH_MODE_INSPECT_P2P_SESSION",
 	}
 	HttpAuthMode_value = map[string]int32{
 		"HTTP_AUTH_MODE_UNSPECIFIED":             0,
@@ -203,6 +206,7 @@ var (
 		"HTTP_AUTH_MODE_VERIFY_ONLY":             2,
 		"HTTP_AUTH_MODE_PREFLIGHT_AND_VERIFY":    3,
 		"HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT": 4,
+		"HTTP_AUTH_MODE_INSPECT_P2P_SESSION":     5,
 	}
 )
 
@@ -1366,8 +1370,11 @@ type HostRule struct {
 	WebsiteIconPath string                 `protobuf:"bytes,20,opt,name=website_icon_path,json=websiteIconPath,proto3" json:"website_icon_path,omitempty"`
 	TargetType      HostRuleTargetType     `protobuf:"varint,21,opt,name=target_type,json=targetType,proto3,enum=fnknock.v1.HostRuleTargetType" json:"target_type,omitempty"`
 	StaticServe     *StaticServeConfig     `protobuf:"bytes,22,opt,name=static_serve,json=staticServe,proto3" json:"static_serve,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	P2PEnabled      bool                   `protobuf:"varint,23,opt,name=p2p_enabled,json=p2pEnabled,proto3" json:"p2p_enabled,omitempty"`
+	// Effective policy snapshot. Empty means no STUN, never infer a default.
+	P2PStunUrls   []string `protobuf:"bytes,24,rep,name=p2p_stun_urls,json=p2pStunUrls,proto3" json:"p2p_stun_urls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HostRule) Reset() {
@@ -1550,6 +1557,20 @@ func (x *HostRule) GetTargetType() HostRuleTargetType {
 func (x *HostRule) GetStaticServe() *StaticServeConfig {
 	if x != nil {
 		return x.StaticServe
+	}
+	return nil
+}
+
+func (x *HostRule) GetP2PEnabled() bool {
+	if x != nil {
+		return x.P2PEnabled
+	}
+	return false
+}
+
+func (x *HostRule) GetP2PStunUrls() []string {
+	if x != nil {
+		return x.P2PStunUrls
 	}
 	return nil
 }
@@ -11772,9 +11793,15 @@ type AuthorizeHttpResponse struct {
 	PreflightCacheScope AuthCacheScope         `protobuf:"varint,3,opt,name=preflight_cache_scope,json=preflightCacheScope,proto3,enum=fnknock.v1.AuthCacheScope" json:"preflight_cache_scope,omitempty"`
 	VerifyCacheScope    AuthCacheScope         `protobuf:"varint,4,opt,name=verify_cache_scope,json=verifyCacheScope,proto3,enum=fnknock.v1.AuthCacheScope" json:"verify_cache_scope,omitempty"`
 	// Request-local only; defaults to false for older peers and failures.
-	SubdomainGrantSecurityExempt bool `protobuf:"varint,5,opt,name=subdomain_grant_security_exempt,json=subdomainGrantSecurityExempt,proto3" json:"subdomain_grant_security_exempt,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	SubdomainGrantSecurityExempt bool   `protobuf:"varint,5,opt,name=subdomain_grant_security_exempt,json=subdomainGrantSecurityExempt,proto3" json:"subdomain_grant_security_exempt,omitempty"`
+	P2PBinding                   string `protobuf:"bytes,6,opt,name=p2p_binding,json=p2pBinding,proto3" json:"p2p_binding,omitempty"`
+	P2PUntilMs                   int64  `protobuf:"varint,7,opt,name=p2p_until_ms,json=p2pUntilMs,proto3" json:"p2p_until_ms,omitempty"`
+	// Display only. Never accepted as an authorization or session key.
+	P2PUser string `protobuf:"bytes,8,opt,name=p2p_user,json=p2pUser,proto3" json:"p2p_user,omitempty"`
+	// Internal accounting only. Never returned by the admin API.
+	P2PPrincipal  string `protobuf:"bytes,9,opt,name=p2p_principal,json=p2pPrincipal,proto3" json:"p2p_principal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AuthorizeHttpResponse) Reset() {
@@ -11840,6 +11867,34 @@ func (x *AuthorizeHttpResponse) GetSubdomainGrantSecurityExempt() bool {
 		return x.SubdomainGrantSecurityExempt
 	}
 	return false
+}
+
+func (x *AuthorizeHttpResponse) GetP2PBinding() string {
+	if x != nil {
+		return x.P2PBinding
+	}
+	return ""
+}
+
+func (x *AuthorizeHttpResponse) GetP2PUntilMs() int64 {
+	if x != nil {
+		return x.P2PUntilMs
+	}
+	return 0
+}
+
+func (x *AuthorizeHttpResponse) GetP2PUser() string {
+	if x != nil {
+		return x.P2PUser
+	}
+	return ""
+}
+
+func (x *AuthorizeHttpResponse) GetP2PPrincipal() string {
+	if x != nil {
+		return x.P2PPrincipal
+	}
+	return ""
 }
 
 type VerifyStreamAuthRequest struct {
@@ -12468,6 +12523,283 @@ func (x *AuthCacheBarrier) GetRevision() uint64 {
 	return 0
 }
 
+// Admin snapshot. connection_no is a process-local counter, not a peer key.
+type P2PConnection struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	ConnectionNo         uint64                 `protobuf:"varint,1,opt,name=connection_no,json=connectionNo,proto3" json:"connection_no,omitempty"`
+	User                 string                 `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
+	Host                 string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	State                string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Reason               string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	DirectBytesPerSecond uint64                 `protobuf:"varint,6,opt,name=direct_bytes_per_second,json=directBytesPerSecond,proto3" json:"direct_bytes_per_second,omitempty"`
+	DirectBytes          uint64                 `protobuf:"varint,7,opt,name=direct_bytes,json=directBytes,proto3" json:"direct_bytes,omitempty"`
+	RttUs                *uint64                `protobuf:"varint,8,opt,name=rtt_us,json=rttUs,proto3,oneof" json:"rtt_us,omitempty"`
+	ChangedAtMs          int64                  `protobuf:"varint,9,opt,name=changed_at_ms,json=changedAtMs,proto3" json:"changed_at_ms,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *P2PConnection) Reset() {
+	*x = P2PConnection{}
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[146]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *P2PConnection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*P2PConnection) ProtoMessage() {}
+
+func (x *P2PConnection) ProtoReflect() protoreflect.Message {
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[146]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use P2PConnection.ProtoReflect.Descriptor instead.
+func (*P2PConnection) Descriptor() ([]byte, []int) {
+	return file_fnknock_v1_gateway_proto_rawDescGZIP(), []int{146}
+}
+
+func (x *P2PConnection) GetConnectionNo() uint64 {
+	if x != nil {
+		return x.ConnectionNo
+	}
+	return 0
+}
+
+func (x *P2PConnection) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *P2PConnection) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *P2PConnection) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *P2PConnection) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *P2PConnection) GetDirectBytesPerSecond() uint64 {
+	if x != nil {
+		return x.DirectBytesPerSecond
+	}
+	return 0
+}
+
+func (x *P2PConnection) GetDirectBytes() uint64 {
+	if x != nil {
+		return x.DirectBytes
+	}
+	return 0
+}
+
+func (x *P2PConnection) GetRttUs() uint64 {
+	if x != nil && x.RttUs != nil {
+		return *x.RttUs
+	}
+	return 0
+}
+
+func (x *P2PConnection) GetChangedAtMs() int64 {
+	if x != nil {
+		return x.ChangedAtMs
+	}
+	return 0
+}
+
+type P2PApplication struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Host                 string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	DirectUsers          uint32                 `protobuf:"varint,2,opt,name=direct_users,json=directUsers,proto3" json:"direct_users,omitempty"`
+	DirectBytesPerSecond uint64                 `protobuf:"varint,3,opt,name=direct_bytes_per_second,json=directBytesPerSecond,proto3" json:"direct_bytes_per_second,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *P2PApplication) Reset() {
+	*x = P2PApplication{}
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[147]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *P2PApplication) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*P2PApplication) ProtoMessage() {}
+
+func (x *P2PApplication) ProtoReflect() protoreflect.Message {
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[147]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use P2PApplication.ProtoReflect.Descriptor instead.
+func (*P2PApplication) Descriptor() ([]byte, []int) {
+	return file_fnknock_v1_gateway_proto_rawDescGZIP(), []int{147}
+}
+
+func (x *P2PApplication) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *P2PApplication) GetDirectUsers() uint32 {
+	if x != nil {
+		return x.DirectUsers
+	}
+	return 0
+}
+
+func (x *P2PApplication) GetDirectBytesPerSecond() uint64 {
+	if x != nil {
+		return x.DirectBytesPerSecond
+	}
+	return 0
+}
+
+type P2PStats struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Peers           uint32                 `protobuf:"varint,1,opt,name=peers,proto3" json:"peers,omitempty"`
+	DirectBytes     uint64                 `protobuf:"varint,2,opt,name=direct_bytes,json=directBytes,proto3" json:"direct_bytes,omitempty"`
+	TakeoverBytes   uint64                 `protobuf:"varint,3,opt,name=takeover_bytes,json=takeoverBytes,proto3" json:"takeover_bytes,omitempty"`
+	Takeovers       uint64                 `protobuf:"varint,4,opt,name=takeovers,proto3" json:"takeovers,omitempty"`
+	ReadyPeers      uint32                 `protobuf:"varint,5,opt,name=ready_peers,json=readyPeers,proto3" json:"ready_peers,omitempty"`
+	DirectStreams   uint32                 `protobuf:"varint,6,opt,name=direct_streams,json=directStreams,proto3" json:"direct_streams,omitempty"`
+	TakeoverStreams uint32                 `protobuf:"varint,7,opt,name=takeover_streams,json=takeoverStreams,proto3" json:"takeover_streams,omitempty"`
+	Connections     []*P2PConnection       `protobuf:"bytes,8,rep,name=connections,proto3" json:"connections,omitempty"`
+	Applications    []*P2PApplication      `protobuf:"bytes,9,rep,name=applications,proto3" json:"applications,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *P2PStats) Reset() {
+	*x = P2PStats{}
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[148]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *P2PStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*P2PStats) ProtoMessage() {}
+
+func (x *P2PStats) ProtoReflect() protoreflect.Message {
+	mi := &file_fnknock_v1_gateway_proto_msgTypes[148]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use P2PStats.ProtoReflect.Descriptor instead.
+func (*P2PStats) Descriptor() ([]byte, []int) {
+	return file_fnknock_v1_gateway_proto_rawDescGZIP(), []int{148}
+}
+
+func (x *P2PStats) GetPeers() uint32 {
+	if x != nil {
+		return x.Peers
+	}
+	return 0
+}
+
+func (x *P2PStats) GetDirectBytes() uint64 {
+	if x != nil {
+		return x.DirectBytes
+	}
+	return 0
+}
+
+func (x *P2PStats) GetTakeoverBytes() uint64 {
+	if x != nil {
+		return x.TakeoverBytes
+	}
+	return 0
+}
+
+func (x *P2PStats) GetTakeovers() uint64 {
+	if x != nil {
+		return x.Takeovers
+	}
+	return 0
+}
+
+func (x *P2PStats) GetReadyPeers() uint32 {
+	if x != nil {
+		return x.ReadyPeers
+	}
+	return 0
+}
+
+func (x *P2PStats) GetDirectStreams() uint32 {
+	if x != nil {
+		return x.DirectStreams
+	}
+	return 0
+}
+
+func (x *P2PStats) GetTakeoverStreams() uint32 {
+	if x != nil {
+		return x.TakeoverStreams
+	}
+	return 0
+}
+
+func (x *P2PStats) GetConnections() []*P2PConnection {
+	if x != nil {
+		return x.Connections
+	}
+	return nil
+}
+
+func (x *P2PStats) GetApplications() []*P2PApplication {
+	if x != nil {
+		return x.Applications
+	}
+	return nil
+}
+
 var File_fnknock_v1_gateway_proto protoreflect.FileDescriptor
 
 const file_fnknock_v1_gateway_proto_rawDesc = "" +
@@ -12556,7 +12888,7 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1f\n" +
 	"\vindex_files\x18\x02 \x03(\tR\n" +
 	"indexFiles\x12U\n" +
-	"\x11directory_listing\x18\x03 \x01(\v2(.fnknock.v1.StaticDirectoryListingConfigR\x10directoryListing\"\xca\a\n" +
+	"\x11directory_listing\x18\x03 \x01(\v2(.fnknock.v1.StaticDirectoryListingConfigR\x10directoryListing\"\x8f\b\n" +
 	"\bHostRule\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x19\n" +
@@ -12587,7 +12919,10 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\x11website_icon_path\x18\x14 \x01(\tR\x0fwebsiteIconPath\x12?\n" +
 	"\vtarget_type\x18\x15 \x01(\x0e2\x1e.fnknock.v1.HostRuleTargetTypeR\n" +
 	"targetType\x12@\n" +
-	"\fstatic_serve\x18\x16 \x01(\v2\x1d.fnknock.v1.StaticServeConfigR\vstaticServeB\v\n" +
+	"\fstatic_serve\x18\x16 \x01(\v2\x1d.fnknock.v1.StaticServeConfigR\vstaticServe\x12\x1f\n" +
+	"\vp2p_enabled\x18\x17 \x01(\bR\n" +
+	"p2pEnabled\x12\"\n" +
+	"\rp2p_stun_urls\x18\x18 \x03(\tR\vp2pStunUrlsB\v\n" +
 	"\t_group_idB\r\n" +
 	"\v_group_name\"\x9b\x01\n" +
 	"\x16StaticPathProbeRequest\x12E\n" +
@@ -13606,13 +13941,19 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\acontext\x18\x01 \x01(\v2\x17.fnknock.v1.AuthContextR\acontext\x12\x18\n" +
 	"\amatched\x18\x02 \x01(\bR\amatched\x12,\n" +
 	"\x04mode\x18\x03 \x01(\x0e2\x18.fnknock.v1.HttpAuthModeR\x04mode\x12P\n" +
-	"\x14subdomain_rule_match\x18\x04 \x01(\v2\x1e.fnknock.v1.SubdomainRuleMatchR\x12subdomainRuleMatch\"\xf1\x02\n" +
+	"\x14subdomain_rule_match\x18\x04 \x01(\v2\x1e.fnknock.v1.SubdomainRuleMatchR\x12subdomainRuleMatch\"\xf4\x03\n" +
 	"\x15AuthorizeHttpResponse\x12?\n" +
 	"\tpreflight\x18\x01 \x01(\v2!.fnknock.v1.PreflightAuthResponseR\tpreflight\x126\n" +
 	"\x06verify\x18\x02 \x01(\v2\x1e.fnknock.v1.VerifyAuthResponseR\x06verify\x12N\n" +
 	"\x15preflight_cache_scope\x18\x03 \x01(\x0e2\x1a.fnknock.v1.AuthCacheScopeR\x13preflightCacheScope\x12H\n" +
 	"\x12verify_cache_scope\x18\x04 \x01(\x0e2\x1a.fnknock.v1.AuthCacheScopeR\x10verifyCacheScope\x12E\n" +
-	"\x1fsubdomain_grant_security_exempt\x18\x05 \x01(\bR\x1csubdomainGrantSecurityExempt\"\x8b\x01\n" +
+	"\x1fsubdomain_grant_security_exempt\x18\x05 \x01(\bR\x1csubdomainGrantSecurityExempt\x12\x1f\n" +
+	"\vp2p_binding\x18\x06 \x01(\tR\n" +
+	"p2pBinding\x12 \n" +
+	"\fp2p_until_ms\x18\a \x01(\x03R\n" +
+	"p2pUntilMs\x12\x19\n" +
+	"\bp2p_user\x18\b \x01(\tR\ap2pUser\x12#\n" +
+	"\rp2p_principal\x18\t \x01(\tR\fp2pPrincipal\"\x8b\x01\n" +
 	"\x17VerifyStreamAuthRequest\x12\x1b\n" +
 	"\tclient_ip\x18\x01 \x01(\tR\bclientIp\x12\x1a\n" +
 	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12\x1f\n" +
@@ -13664,10 +14005,36 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\x10AuthCacheBarrier\x12)\n" +
 	"\x10gateway_instance\x18\x01 \x01(\tR\x0fgatewayInstance\x12-\n" +
 	"\x12publisher_instance\x18\x02 \x01(\tR\x11publisherInstance\x12\x1a\n" +
-	"\brevision\x18\x03 \x01(\x04R\brevision*Y\n" +
+	"\brevision\x18\x03 \x01(\x04R\brevision\"\xaf\x02\n" +
+	"\rP2PConnection\x12#\n" +
+	"\rconnection_no\x18\x01 \x01(\x04R\fconnectionNo\x12\x12\n" +
+	"\x04user\x18\x02 \x01(\tR\x04user\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\x125\n" +
+	"\x17direct_bytes_per_second\x18\x06 \x01(\x04R\x14directBytesPerSecond\x12!\n" +
+	"\fdirect_bytes\x18\a \x01(\x04R\vdirectBytes\x12\x1a\n" +
+	"\x06rtt_us\x18\b \x01(\x04H\x00R\x05rttUs\x88\x01\x01\x12\"\n" +
+	"\rchanged_at_ms\x18\t \x01(\x03R\vchangedAtMsB\t\n" +
+	"\a_rtt_us\"~\n" +
+	"\x0eP2PApplication\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12!\n" +
+	"\fdirect_users\x18\x02 \x01(\rR\vdirectUsers\x125\n" +
+	"\x17direct_bytes_per_second\x18\x03 \x01(\x04R\x14directBytesPerSecond\"\xf8\x02\n" +
+	"\bP2PStats\x12\x14\n" +
+	"\x05peers\x18\x01 \x01(\rR\x05peers\x12!\n" +
+	"\fdirect_bytes\x18\x02 \x01(\x04R\vdirectBytes\x12%\n" +
+	"\x0etakeover_bytes\x18\x03 \x01(\x04R\rtakeoverBytes\x12\x1c\n" +
+	"\ttakeovers\x18\x04 \x01(\x04R\ttakeovers\x12\x1f\n" +
+	"\vready_peers\x18\x05 \x01(\rR\n" +
+	"readyPeers\x12%\n" +
+	"\x0edirect_streams\x18\x06 \x01(\rR\rdirectStreams\x12)\n" +
+	"\x10takeover_streams\x18\a \x01(\rR\x0ftakeoverStreams\x12;\n" +
+	"\vconnections\x18\b \x03(\v2\x19.fnknock.v1.P2PConnectionR\vconnections\x12>\n" +
+	"\fapplications\x18\t \x03(\v2\x1a.fnknock.v1.P2PApplicationR\fapplications*Y\n" +
 	"\x11ControlApiVersion\x12#\n" +
 	"\x1fCONTROL_API_VERSION_UNSPECIFIED\x10\x00\x12\x1f\n" +
-	"\x1bCONTROL_API_VERSION_CURRENT\x10\x1d*\xa1\x01\n" +
+	"\x1bCONTROL_API_VERSION_CURRENT\x10\x1e*\xa1\x01\n" +
 	"\x12HostRuleTargetType\x12%\n" +
 	"!HOST_RULE_TARGET_TYPE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bHOST_RULE_TARGET_TYPE_PROXY\x10\x01\x12\x1e\n" +
@@ -13677,13 +14044,14 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\x1fWAF_DRAIN_OPERATION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19WAF_DRAIN_OPERATION_LEASE\x10\x01\x12#\n" +
 	"\x1fWAF_DRAIN_OPERATION_ACKNOWLEDGE\x10\x02\x12\x1f\n" +
-	"\x1bWAF_DRAIN_OPERATION_RELEASE\x10\x03*\xc6\x01\n" +
+	"\x1bWAF_DRAIN_OPERATION_RELEASE\x10\x03*\xee\x01\n" +
 	"\fHttpAuthMode\x12\x1e\n" +
 	"\x1aHTTP_AUTH_MODE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dHTTP_AUTH_MODE_PREFLIGHT_ONLY\x10\x01\x12\x1e\n" +
 	"\x1aHTTP_AUTH_MODE_VERIFY_ONLY\x10\x02\x12'\n" +
 	"#HTTP_AUTH_MODE_PREFLIGHT_AND_VERIFY\x10\x03\x12*\n" +
-	"&HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT\x10\x04*\x8c\x01\n" +
+	"&HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT\x10\x04\x12&\n" +
+	"\"HTTP_AUTH_MODE_INSPECT_P2P_SESSION\x10\x05*\x8c\x01\n" +
 	"\x0eAuthCacheScope\x12 \n" +
 	"\x1cAUTH_CACHE_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTH_CACHE_SCOPE_NONE\x10\x01\x12\"\n" +
@@ -13693,8 +14061,9 @@ const file_fnknock_v1_gateway_proto_rawDesc = "" +
 	"\x1bAUTH_GRANT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15AUTH_GRANT_KIND_LOGIN\x10\x01\x12\x1e\n" +
 	"\x1aAUTH_GRANT_KIND_FNOS_SHARE\x10\x02\x12\"\n" +
-	"\x1eAUTH_GRANT_KIND_SUBDOMAIN_RULE\x10\x032\xdb&\n" +
-	"\x15GatewayControlService\x12Q\n" +
+	"\x1eAUTH_GRANT_KIND_SUBDOMAIN_RULE\x10\x032\x98'\n" +
+	"\x15GatewayControlService\x12;\n" +
+	"\vGetP2PStats\x12\x16.google.protobuf.Empty\x1a\x14.fnknock.v1.P2PStats\x12Q\n" +
 	"\x13InvalidateAuthCache\x12\x1c.fnknock.v1.AuthCacheBarrier\x1a\x1c.fnknock.v1.AuthCacheBarrier\x12?\n" +
 	"\rGetServerInfo\x12\x16.google.protobuf.Empty\x1a\x16.fnknock.v1.ServerInfo\x12H\n" +
 	"\x0eGetRuntimeInfo\x12\x16.google.protobuf.Empty\x1a\x1e.fnknock.v1.GatewayRuntimeInfo\x12Z\n" +
@@ -13832,7 +14201,7 @@ func file_fnknock_v1_gateway_proto_rawDescGZIP() []byte {
 }
 
 var file_fnknock_v1_gateway_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_fnknock_v1_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 149)
+var file_fnknock_v1_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 152)
 var file_fnknock_v1_gateway_proto_goTypes = []any{
 	(ControlApiVersion)(0),                       // 0: fnknock.v1.ControlApiVersion
 	(HostRuleTargetType)(0),                      // 1: fnknock.v1.HostRuleTargetType
@@ -13986,14 +14355,17 @@ var file_fnknock_v1_gateway_proto_goTypes = []any{
 	(*FnosConnectIngressConfig)(nil),             // 149: fnknock.v1.FnosConnectIngressConfig
 	(*FnosConnectIngressStatus)(nil),             // 150: fnknock.v1.FnosConnectIngressStatus
 	(*AuthCacheBarrier)(nil),                     // 151: fnknock.v1.AuthCacheBarrier
-	nil,                                          // 152: fnknock.v1.HostLocationResponse.HeadersEntry
-	nil,                                          // 153: fnknock.v1.StreamServiceProfile.MetadataEntry
-	nil,                                          // 154: fnknock.v1.GeneralBlacklistStatus.RecordsEntry
-	(*emptypb.Empty)(nil),                        // 155: google.protobuf.Empty
+	(*P2PConnection)(nil),                        // 152: fnknock.v1.P2PConnection
+	(*P2PApplication)(nil),                       // 153: fnknock.v1.P2PApplication
+	(*P2PStats)(nil),                             // 154: fnknock.v1.P2PStats
+	nil,                                          // 155: fnknock.v1.HostLocationResponse.HeadersEntry
+	nil,                                          // 156: fnknock.v1.StreamServiceProfile.MetadataEntry
+	nil,                                          // 157: fnknock.v1.GeneralBlacklistStatus.RecordsEntry
+	(*emptypb.Empty)(nil),                        // 158: google.protobuf.Empty
 }
 var file_fnknock_v1_gateway_proto_depIdxs = []int32{
 	7,   // 0: fnknock.v1.HeaderList.headers:type_name -> fnknock.v1.Header
-	152, // 1: fnknock.v1.HostLocationResponse.headers:type_name -> fnknock.v1.HostLocationResponse.HeadersEntry
+	155, // 1: fnknock.v1.HostLocationResponse.headers:type_name -> fnknock.v1.HostLocationResponse.HeadersEntry
 	10,  // 2: fnknock.v1.HostLocation.response:type_name -> fnknock.v1.HostLocationResponse
 	15,  // 3: fnknock.v1.AdvancedAuthGroup.conditions:type_name -> fnknock.v1.AdvancedAuthCondition
 	16,  // 4: fnknock.v1.AdvancedAuthConfig.groups:type_name -> fnknock.v1.AdvancedAuthGroup
@@ -14016,7 +14388,7 @@ var file_fnknock_v1_gateway_proto_depIdxs = []int32{
 	29,  // 21: fnknock.v1.StreamRule.service_profile:type_name -> fnknock.v1.StreamServiceProfile
 	32,  // 22: fnknock.v1.StreamRule.bypass_policy:type_name -> fnknock.v1.StreamBypassPolicy
 	13,  // 23: fnknock.v1.StreamRule.visibility:type_name -> fnknock.v1.HostRuleVisibility
-	153, // 24: fnknock.v1.StreamServiceProfile.metadata:type_name -> fnknock.v1.StreamServiceProfile.MetadataEntry
+	156, // 24: fnknock.v1.StreamServiceProfile.metadata:type_name -> fnknock.v1.StreamServiceProfile.MetadataEntry
 	30,  // 25: fnknock.v1.StreamBypassGroup.conditions:type_name -> fnknock.v1.StreamBypassCondition
 	31,  // 26: fnknock.v1.StreamBypassPolicy.groups:type_name -> fnknock.v1.StreamBypassGroup
 	29,  // 27: fnknock.v1.StreamProbeResult.profile:type_name -> fnknock.v1.StreamServiceProfile
@@ -14027,7 +14399,7 @@ var file_fnknock_v1_gateway_proto_depIdxs = []int32{
 	14,  // 32: fnknock.v1.CommonLocationExemptionsRuntime.policy:type_name -> fnknock.v1.CompiledIpSet
 	51,  // 33: fnknock.v1.GeneralBlacklistList.items:type_name -> fnknock.v1.GeneralBlacklistRecord
 	51,  // 34: fnknock.v1.GeneralBlacklistMutationResult.items:type_name -> fnknock.v1.GeneralBlacklistRecord
-	154, // 35: fnknock.v1.GeneralBlacklistStatus.records:type_name -> fnknock.v1.GeneralBlacklistStatus.RecordsEntry
+	157, // 35: fnknock.v1.GeneralBlacklistStatus.records:type_name -> fnknock.v1.GeneralBlacklistStatus.RecordsEntry
 	58,  // 36: fnknock.v1.WafRuleMatch.matched_variables:type_name -> fnknock.v1.WafMatchedVariable
 	59,  // 37: fnknock.v1.WafEvent.rules:type_name -> fnknock.v1.WafRuleMatch
 	60,  // 38: fnknock.v1.WafEvent.interruption:type_name -> fnknock.v1.WafInterruptionInfo
@@ -14107,234 +14479,238 @@ var file_fnknock_v1_gateway_proto_depIdxs = []int32{
 	146, // 112: fnknock.v1.AuthBridgeEnvelope.verify_stream_auth_response:type_name -> fnknock.v1.VerifyStreamAuthResponse
 	143, // 113: fnknock.v1.AuthBridgeEnvelope.authorize_http_request:type_name -> fnknock.v1.AuthorizeHttpRequest
 	144, // 114: fnknock.v1.AuthBridgeEnvelope.authorize_http_response:type_name -> fnknock.v1.AuthorizeHttpResponse
-	51,  // 115: fnknock.v1.GeneralBlacklistStatus.RecordsEntry.value:type_name -> fnknock.v1.GeneralBlacklistRecord
-	151, // 116: fnknock.v1.GatewayControlService.InvalidateAuthCache:input_type -> fnknock.v1.AuthCacheBarrier
-	155, // 117: fnknock.v1.GatewayControlService.GetServerInfo:input_type -> google.protobuf.Empty
-	155, // 118: fnknock.v1.GatewayControlService.GetRuntimeInfo:input_type -> google.protobuf.Empty
-	111, // 119: fnknock.v1.GatewayControlService.SetGatewayMemoryConfig:input_type -> fnknock.v1.GatewayMemoryConfig
-	155, // 120: fnknock.v1.GatewayControlService.ReclaimGatewayMemory:input_type -> google.protobuf.Empty
-	155, // 121: fnknock.v1.GatewayControlService.GetGatewayHttp3Status:input_type -> google.protobuf.Empty
-	112, // 122: fnknock.v1.GatewayControlService.SetGatewayHttp3Config:input_type -> fnknock.v1.GatewayHttp3Config
-	155, // 123: fnknock.v1.GatewayControlService.GetGatewayListenerConfig:input_type -> google.protobuf.Empty
-	114, // 124: fnknock.v1.GatewayControlService.SetGatewayListenerConfig:input_type -> fnknock.v1.GatewayListenerConfig
-	155, // 125: fnknock.v1.GatewayControlService.GetGatewayProxyProtocolConfig:input_type -> google.protobuf.Empty
-	115, // 126: fnknock.v1.GatewayControlService.SetGatewayProxyProtocolConfig:input_type -> fnknock.v1.GatewayProxyProtocolConfig
-	155, // 127: fnknock.v1.GatewayControlService.ResetAllData:input_type -> google.protobuf.Empty
-	155, // 128: fnknock.v1.GatewayControlService.RequestShutdown:input_type -> google.protobuf.Empty
-	155, // 129: fnknock.v1.GatewayControlService.GetRules:input_type -> google.protobuf.Empty
-	116, // 130: fnknock.v1.GatewayControlService.SetRules:input_type -> fnknock.v1.Rules
-	155, // 131: fnknock.v1.GatewayControlService.FlushRules:input_type -> google.protobuf.Empty
-	155, // 132: fnknock.v1.GatewayControlService.GetHostRules:input_type -> google.protobuf.Empty
-	117, // 133: fnknock.v1.GatewayControlService.SetHostRules:input_type -> fnknock.v1.HostRules
-	155, // 134: fnknock.v1.GatewayControlService.FlushHostRules:input_type -> google.protobuf.Empty
-	22,  // 135: fnknock.v1.GatewayControlService.ProbeStaticPath:input_type -> fnknock.v1.StaticPathProbeRequest
-	24,  // 136: fnknock.v1.GatewayControlService.BrowseStaticPath:input_type -> fnknock.v1.StaticPathBrowseRequest
-	155, // 137: fnknock.v1.GatewayControlService.GetStreamRules:input_type -> google.protobuf.Empty
-	118, // 138: fnknock.v1.GatewayControlService.SetStreamRules:input_type -> fnknock.v1.StreamRules
-	155, // 139: fnknock.v1.GatewayControlService.FlushStreamRules:input_type -> google.protobuf.Empty
-	33,  // 140: fnknock.v1.GatewayControlService.ProbeStreamTarget:input_type -> fnknock.v1.StreamProbeRequest
-	155, // 141: fnknock.v1.GatewayControlService.GetStreamServiceCatalog:input_type -> google.protobuf.Empty
-	155, // 142: fnknock.v1.GatewayControlService.GetAuthConfig:input_type -> google.protobuf.Empty
-	38,  // 143: fnknock.v1.GatewayControlService.SetAuthConfig:input_type -> fnknock.v1.AuthConfig
-	155, // 144: fnknock.v1.GatewayControlService.GetDefaultRoute:input_type -> google.protobuf.Empty
-	119, // 145: fnknock.v1.GatewayControlService.SetDefaultRoute:input_type -> fnknock.v1.StringValue
-	155, // 146: fnknock.v1.GatewayControlService.GetProxyProtocolForce:input_type -> google.protobuf.Empty
-	120, // 147: fnknock.v1.GatewayControlService.SetProxyProtocolForce:input_type -> fnknock.v1.BoolValue
-	155, // 148: fnknock.v1.GatewayControlService.GetLocaleConfig:input_type -> google.protobuf.Empty
-	50,  // 149: fnknock.v1.GatewayControlService.SetLocaleConfig:input_type -> fnknock.v1.LocaleConfig
-	155, // 150: fnknock.v1.GatewayControlService.GetReverseProxyThrottle:input_type -> google.protobuf.Empty
-	40,  // 151: fnknock.v1.GatewayControlService.SetReverseProxyThrottle:input_type -> fnknock.v1.ReverseProxyThrottleConfig
-	155, // 152: fnknock.v1.GatewayControlService.GetGatewayVisibility:input_type -> google.protobuf.Empty
-	41,  // 153: fnknock.v1.GatewayControlService.SetGatewayVisibility:input_type -> fnknock.v1.GatewayVisibilityConfig
-	155, // 154: fnknock.v1.GatewayControlService.GetForwardedHeadersConfig:input_type -> google.protobuf.Empty
-	42,  // 155: fnknock.v1.GatewayControlService.SetForwardedHeadersConfig:input_type -> fnknock.v1.OmitTargetsConfig
-	155, // 156: fnknock.v1.GatewayControlService.GetPreserveHostConfig:input_type -> google.protobuf.Empty
-	42,  // 157: fnknock.v1.GatewayControlService.SetPreserveHostConfig:input_type -> fnknock.v1.OmitTargetsConfig
-	155, // 158: fnknock.v1.GatewayControlService.GetCrawlerBlockerConfig:input_type -> google.protobuf.Empty
-	43,  // 159: fnknock.v1.GatewayControlService.SetCrawlerBlockerConfig:input_type -> fnknock.v1.CrawlerBlockerConfig
-	155, // 160: fnknock.v1.GatewayControlService.GetGatewayPortalConfig:input_type -> google.protobuf.Empty
-	44,  // 161: fnknock.v1.GatewayControlService.SetGatewayPortalConfig:input_type -> fnknock.v1.GatewayPortalConfig
-	155, // 162: fnknock.v1.GatewayControlService.GetGatewayUnmatchedRouteConfig:input_type -> google.protobuf.Empty
-	45,  // 163: fnknock.v1.GatewayControlService.SetGatewayUnmatchedRouteConfig:input_type -> fnknock.v1.GatewayUnmatchedRouteConfig
-	155, // 164: fnknock.v1.GatewayControlService.GetFnosPortIconHijackConfig:input_type -> google.protobuf.Empty
-	46,  // 165: fnknock.v1.GatewayControlService.SetFnosPortIconHijackConfig:input_type -> fnknock.v1.FnosPortIconHijackConfig
-	155, // 166: fnknock.v1.GatewayControlService.GetFnosConnectIngressStatus:input_type -> google.protobuf.Empty
-	149, // 167: fnknock.v1.GatewayControlService.SetFnosConnectIngressConfig:input_type -> fnknock.v1.FnosConnectIngressConfig
-	155, // 168: fnknock.v1.GatewayControlService.GetReverseProxyThrottleExemptIps:input_type -> google.protobuf.Empty
-	47,  // 169: fnknock.v1.GatewayControlService.SetReverseProxyThrottleExemptIps:input_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
-	155, // 170: fnknock.v1.GatewayControlService.GetGatewayTrustedClientIps:input_type -> google.protobuf.Empty
-	48,  // 171: fnknock.v1.GatewayControlService.SetGatewayTrustedClientIps:input_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
-	155, // 172: fnknock.v1.GatewayControlService.GetCommonLocationExemptions:input_type -> google.protobuf.Empty
-	49,  // 173: fnknock.v1.GatewayControlService.SetCommonLocationExemptions:input_type -> fnknock.v1.CommonLocationExemptionsRuntime
-	155, // 174: fnknock.v1.GatewayLogsService.GetLoggingConfig:input_type -> google.protobuf.Empty
-	39,  // 175: fnknock.v1.GatewayLogsService.SetLoggingConfig:input_type -> fnknock.v1.LoggingConfig
-	155, // 176: fnknock.v1.GatewayLogsService.GetLoggingDirectory:input_type -> google.protobuf.Empty
-	155, // 177: fnknock.v1.GatewayLogsService.GetLogDates:input_type -> google.protobuf.Empty
-	71,  // 178: fnknock.v1.GatewayLogsService.QueryLogEntries:input_type -> fnknock.v1.GatewayLogQuery
-	73,  // 179: fnknock.v1.GatewayLogsService.FindLogEntryByTraceId:input_type -> fnknock.v1.GatewayLogTraceRequest
-	76,  // 180: fnknock.v1.GatewayLogsService.AnalyzeLogEntries:input_type -> fnknock.v1.GatewayLogAnalyticsQuery
-	119, // 181: fnknock.v1.GatewayLogsService.DeleteLogDate:input_type -> fnknock.v1.StringValue
-	83,  // 182: fnknock.v1.DeepMonitorService.StartSession:input_type -> fnknock.v1.DeepMonitorStartRequest
-	85,  // 183: fnknock.v1.DeepMonitorService.ExtendSession:input_type -> fnknock.v1.DeepMonitorExtendRequest
-	84,  // 184: fnknock.v1.DeepMonitorService.StopSession:input_type -> fnknock.v1.DeepMonitorSessionRequest
-	86,  // 185: fnknock.v1.DeepMonitorService.ListSessions:input_type -> fnknock.v1.DeepMonitorListRequest
-	93,  // 186: fnknock.v1.DeepMonitorService.QueryEvents:input_type -> fnknock.v1.DeepMonitorQuery
-	95,  // 187: fnknock.v1.DeepMonitorService.GetEvent:input_type -> fnknock.v1.DeepMonitorEventRequest
-	96,  // 188: fnknock.v1.DeepMonitorService.WatchEvents:input_type -> fnknock.v1.DeepMonitorWatchRequest
-	97,  // 189: fnknock.v1.DeepMonitorService.StreamPayload:input_type -> fnknock.v1.DeepMonitorPayloadRequest
-	84,  // 190: fnknock.v1.DeepMonitorService.StreamSessionArchive:input_type -> fnknock.v1.DeepMonitorSessionRequest
-	84,  // 191: fnknock.v1.DeepMonitorService.DeleteSession:input_type -> fnknock.v1.DeepMonitorSessionRequest
-	123, // 192: fnknock.v1.SecurityService.ListGeneralBlacklist:input_type -> fnknock.v1.GeneralBlacklistListRequest
-	122, // 193: fnknock.v1.SecurityService.CheckGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
-	122, // 194: fnknock.v1.SecurityService.AddGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
-	122, // 195: fnknock.v1.SecurityService.RemoveGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
-	155, // 196: fnknock.v1.TrafficService.GetTrafficStats:input_type -> google.protobuf.Empty
-	155, // 197: fnknock.v1.TrafficService.GetOnlineIps:input_type -> google.protobuf.Empty
-	124, // 198: fnknock.v1.TrafficService.GetHostActiveIps:input_type -> fnknock.v1.HostRequest
-	125, // 199: fnknock.v1.TrafficService.GetStreamActiveIps:input_type -> fnknock.v1.StreamRequest
-	155, // 200: fnknock.v1.WafService.GetWafStatus:input_type -> google.protobuf.Empty
-	55,  // 201: fnknock.v1.WafService.SetWafConfig:input_type -> fnknock.v1.WafConfig
-	126, // 202: fnknock.v1.WafService.ValidateWafBundle:input_type -> fnknock.v1.WafBundleRequest
-	126, // 203: fnknock.v1.WafService.ReloadWafBundle:input_type -> fnknock.v1.WafBundleRequest
-	127, // 204: fnknock.v1.WafService.DrainWafEvents:input_type -> fnknock.v1.WafDrainRequest
-	128, // 205: fnknock.v1.WafService.WaitWafEvents:input_type -> fnknock.v1.WafWaitRequest
-	155, // 206: fnknock.v1.SslService.GetSslInfo:input_type -> google.protobuf.Empty
-	67,  // 207: fnknock.v1.SslService.SetSslDeployment:input_type -> fnknock.v1.SslConfig
-	63,  // 208: fnknock.v1.SslService.SetSslPem:input_type -> fnknock.v1.SslDeployedCertificate
-	155, // 209: fnknock.v1.SslService.ClearSsl:input_type -> google.protobuf.Empty
-	132, // 210: fnknock.v1.FirewallService.InitIptables:input_type -> fnknock.v1.IptablesInitRequest
-	155, // 211: fnknock.v1.FirewallService.CleanIptables:input_type -> google.protobuf.Empty
-	155, // 212: fnknock.v1.FirewallService.FlushIptables:input_type -> google.protobuf.Empty
-	121, // 213: fnknock.v1.FirewallService.AllowIp:input_type -> fnknock.v1.IpRequest
-	121, // 214: fnknock.v1.FirewallService.BlockIp:input_type -> fnknock.v1.IpRequest
-	121, // 215: fnknock.v1.FirewallService.RemoveIp:input_type -> fnknock.v1.IpRequest
-	131, // 216: fnknock.v1.FirewallService.BlockTcpPortForIp:input_type -> fnknock.v1.TcpPortRuleRequest
-	131, // 217: fnknock.v1.FirewallService.RemoveTcpPortRule:input_type -> fnknock.v1.TcpPortRuleRequest
-	133, // 218: fnknock.v1.FirewallService.SyncSshFirewall:input_type -> fnknock.v1.SshFirewallSyncRequest
-	134, // 219: fnknock.v1.FirewallService.ClearSshFirewall:input_type -> fnknock.v1.SshFirewallClearRequest
-	135, // 220: fnknock.v1.FirewallService.SyncWhitelistFirewall:input_type -> fnknock.v1.WhitelistFirewallSyncRequest
-	155, // 221: fnknock.v1.FirewallService.BlockAll:input_type -> google.protobuf.Empty
-	155, // 222: fnknock.v1.FirewallService.AllowAll:input_type -> google.protobuf.Empty
-	130, // 223: fnknock.v1.FirewallService.EnsureTcpRedirect:input_type -> fnknock.v1.TcpRedirectRequest
-	130, // 224: fnknock.v1.FirewallService.ClearTcpRedirect:input_type -> fnknock.v1.TcpRedirectRequest
-	155, // 225: fnknock.v1.FirewallService.ListIptables:input_type -> google.protobuf.Empty
-	148, // 226: fnknock.v1.AuthBridgeService.ConnectAuthBridge:input_type -> fnknock.v1.AuthBridgeEnvelope
-	151, // 227: fnknock.v1.GatewayControlService.InvalidateAuthCache:output_type -> fnknock.v1.AuthCacheBarrier
-	109, // 228: fnknock.v1.GatewayControlService.GetServerInfo:output_type -> fnknock.v1.ServerInfo
-	110, // 229: fnknock.v1.GatewayControlService.GetRuntimeInfo:output_type -> fnknock.v1.GatewayRuntimeInfo
-	111, // 230: fnknock.v1.GatewayControlService.SetGatewayMemoryConfig:output_type -> fnknock.v1.GatewayMemoryConfig
-	110, // 231: fnknock.v1.GatewayControlService.ReclaimGatewayMemory:output_type -> fnknock.v1.GatewayRuntimeInfo
-	113, // 232: fnknock.v1.GatewayControlService.GetGatewayHttp3Status:output_type -> fnknock.v1.GatewayHttp3Status
-	113, // 233: fnknock.v1.GatewayControlService.SetGatewayHttp3Config:output_type -> fnknock.v1.GatewayHttp3Status
-	114, // 234: fnknock.v1.GatewayControlService.GetGatewayListenerConfig:output_type -> fnknock.v1.GatewayListenerConfig
-	114, // 235: fnknock.v1.GatewayControlService.SetGatewayListenerConfig:output_type -> fnknock.v1.GatewayListenerConfig
-	115, // 236: fnknock.v1.GatewayControlService.GetGatewayProxyProtocolConfig:output_type -> fnknock.v1.GatewayProxyProtocolConfig
-	115, // 237: fnknock.v1.GatewayControlService.SetGatewayProxyProtocolConfig:output_type -> fnknock.v1.GatewayProxyProtocolConfig
-	6,   // 238: fnknock.v1.GatewayControlService.ResetAllData:output_type -> fnknock.v1.RpcStatus
-	6,   // 239: fnknock.v1.GatewayControlService.RequestShutdown:output_type -> fnknock.v1.RpcStatus
-	116, // 240: fnknock.v1.GatewayControlService.GetRules:output_type -> fnknock.v1.Rules
-	116, // 241: fnknock.v1.GatewayControlService.SetRules:output_type -> fnknock.v1.Rules
-	6,   // 242: fnknock.v1.GatewayControlService.FlushRules:output_type -> fnknock.v1.RpcStatus
-	117, // 243: fnknock.v1.GatewayControlService.GetHostRules:output_type -> fnknock.v1.HostRules
-	117, // 244: fnknock.v1.GatewayControlService.SetHostRules:output_type -> fnknock.v1.HostRules
-	6,   // 245: fnknock.v1.GatewayControlService.FlushHostRules:output_type -> fnknock.v1.RpcStatus
-	23,  // 246: fnknock.v1.GatewayControlService.ProbeStaticPath:output_type -> fnknock.v1.StaticPathProbeResult
-	27,  // 247: fnknock.v1.GatewayControlService.BrowseStaticPath:output_type -> fnknock.v1.StaticPathBrowseResult
-	118, // 248: fnknock.v1.GatewayControlService.GetStreamRules:output_type -> fnknock.v1.StreamRules
-	118, // 249: fnknock.v1.GatewayControlService.SetStreamRules:output_type -> fnknock.v1.StreamRules
-	6,   // 250: fnknock.v1.GatewayControlService.FlushStreamRules:output_type -> fnknock.v1.RpcStatus
-	34,  // 251: fnknock.v1.GatewayControlService.ProbeStreamTarget:output_type -> fnknock.v1.StreamProbeResult
-	36,  // 252: fnknock.v1.GatewayControlService.GetStreamServiceCatalog:output_type -> fnknock.v1.StreamServiceCatalog
-	38,  // 253: fnknock.v1.GatewayControlService.GetAuthConfig:output_type -> fnknock.v1.AuthConfig
-	6,   // 254: fnknock.v1.GatewayControlService.SetAuthConfig:output_type -> fnknock.v1.RpcStatus
-	119, // 255: fnknock.v1.GatewayControlService.GetDefaultRoute:output_type -> fnknock.v1.StringValue
-	6,   // 256: fnknock.v1.GatewayControlService.SetDefaultRoute:output_type -> fnknock.v1.RpcStatus
-	120, // 257: fnknock.v1.GatewayControlService.GetProxyProtocolForce:output_type -> fnknock.v1.BoolValue
-	120, // 258: fnknock.v1.GatewayControlService.SetProxyProtocolForce:output_type -> fnknock.v1.BoolValue
-	50,  // 259: fnknock.v1.GatewayControlService.GetLocaleConfig:output_type -> fnknock.v1.LocaleConfig
-	50,  // 260: fnknock.v1.GatewayControlService.SetLocaleConfig:output_type -> fnknock.v1.LocaleConfig
-	40,  // 261: fnknock.v1.GatewayControlService.GetReverseProxyThrottle:output_type -> fnknock.v1.ReverseProxyThrottleConfig
-	40,  // 262: fnknock.v1.GatewayControlService.SetReverseProxyThrottle:output_type -> fnknock.v1.ReverseProxyThrottleConfig
-	41,  // 263: fnknock.v1.GatewayControlService.GetGatewayVisibility:output_type -> fnknock.v1.GatewayVisibilityConfig
-	41,  // 264: fnknock.v1.GatewayControlService.SetGatewayVisibility:output_type -> fnknock.v1.GatewayVisibilityConfig
-	42,  // 265: fnknock.v1.GatewayControlService.GetForwardedHeadersConfig:output_type -> fnknock.v1.OmitTargetsConfig
-	42,  // 266: fnknock.v1.GatewayControlService.SetForwardedHeadersConfig:output_type -> fnknock.v1.OmitTargetsConfig
-	42,  // 267: fnknock.v1.GatewayControlService.GetPreserveHostConfig:output_type -> fnknock.v1.OmitTargetsConfig
-	42,  // 268: fnknock.v1.GatewayControlService.SetPreserveHostConfig:output_type -> fnknock.v1.OmitTargetsConfig
-	43,  // 269: fnknock.v1.GatewayControlService.GetCrawlerBlockerConfig:output_type -> fnknock.v1.CrawlerBlockerConfig
-	43,  // 270: fnknock.v1.GatewayControlService.SetCrawlerBlockerConfig:output_type -> fnknock.v1.CrawlerBlockerConfig
-	44,  // 271: fnknock.v1.GatewayControlService.GetGatewayPortalConfig:output_type -> fnknock.v1.GatewayPortalConfig
-	44,  // 272: fnknock.v1.GatewayControlService.SetGatewayPortalConfig:output_type -> fnknock.v1.GatewayPortalConfig
-	45,  // 273: fnknock.v1.GatewayControlService.GetGatewayUnmatchedRouteConfig:output_type -> fnknock.v1.GatewayUnmatchedRouteConfig
-	45,  // 274: fnknock.v1.GatewayControlService.SetGatewayUnmatchedRouteConfig:output_type -> fnknock.v1.GatewayUnmatchedRouteConfig
-	46,  // 275: fnknock.v1.GatewayControlService.GetFnosPortIconHijackConfig:output_type -> fnknock.v1.FnosPortIconHijackConfig
-	46,  // 276: fnknock.v1.GatewayControlService.SetFnosPortIconHijackConfig:output_type -> fnknock.v1.FnosPortIconHijackConfig
-	150, // 277: fnknock.v1.GatewayControlService.GetFnosConnectIngressStatus:output_type -> fnknock.v1.FnosConnectIngressStatus
-	150, // 278: fnknock.v1.GatewayControlService.SetFnosConnectIngressConfig:output_type -> fnknock.v1.FnosConnectIngressStatus
-	47,  // 279: fnknock.v1.GatewayControlService.GetReverseProxyThrottleExemptIps:output_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
-	47,  // 280: fnknock.v1.GatewayControlService.SetReverseProxyThrottleExemptIps:output_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
-	48,  // 281: fnknock.v1.GatewayControlService.GetGatewayTrustedClientIps:output_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
-	48,  // 282: fnknock.v1.GatewayControlService.SetGatewayTrustedClientIps:output_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
-	49,  // 283: fnknock.v1.GatewayControlService.GetCommonLocationExemptions:output_type -> fnknock.v1.CommonLocationExemptionsRuntime
-	49,  // 284: fnknock.v1.GatewayControlService.SetCommonLocationExemptions:output_type -> fnknock.v1.CommonLocationExemptionsRuntime
-	39,  // 285: fnknock.v1.GatewayLogsService.GetLoggingConfig:output_type -> fnknock.v1.LoggingConfig
-	39,  // 286: fnknock.v1.GatewayLogsService.SetLoggingConfig:output_type -> fnknock.v1.LoggingConfig
-	119, // 287: fnknock.v1.GatewayLogsService.GetLoggingDirectory:output_type -> fnknock.v1.StringValue
-	70,  // 288: fnknock.v1.GatewayLogsService.GetLogDates:output_type -> fnknock.v1.GatewayLogDates
-	72,  // 289: fnknock.v1.GatewayLogsService.QueryLogEntries:output_type -> fnknock.v1.GatewayLogQueryResult
-	74,  // 290: fnknock.v1.GatewayLogsService.FindLogEntryByTraceId:output_type -> fnknock.v1.GatewayLogTraceResult
-	81,  // 291: fnknock.v1.GatewayLogsService.AnalyzeLogEntries:output_type -> fnknock.v1.GatewayLogAnalyticsResult
-	75,  // 292: fnknock.v1.GatewayLogsService.DeleteLogDate:output_type -> fnknock.v1.GatewayLogDeleteResult
-	82,  // 293: fnknock.v1.DeepMonitorService.StartSession:output_type -> fnknock.v1.DeepMonitorSession
-	82,  // 294: fnknock.v1.DeepMonitorService.ExtendSession:output_type -> fnknock.v1.DeepMonitorSession
-	82,  // 295: fnknock.v1.DeepMonitorService.StopSession:output_type -> fnknock.v1.DeepMonitorSession
-	87,  // 296: fnknock.v1.DeepMonitorService.ListSessions:output_type -> fnknock.v1.DeepMonitorSessionList
-	94,  // 297: fnknock.v1.DeepMonitorService.QueryEvents:output_type -> fnknock.v1.DeepMonitorQueryResult
-	92,  // 298: fnknock.v1.DeepMonitorService.GetEvent:output_type -> fnknock.v1.DeepMonitorEvent
-	91,  // 299: fnknock.v1.DeepMonitorService.WatchEvents:output_type -> fnknock.v1.DeepMonitorEventSummary
-	98,  // 300: fnknock.v1.DeepMonitorService.StreamPayload:output_type -> fnknock.v1.DeepMonitorPayloadChunk
-	98,  // 301: fnknock.v1.DeepMonitorService.StreamSessionArchive:output_type -> fnknock.v1.DeepMonitorPayloadChunk
-	6,   // 302: fnknock.v1.DeepMonitorService.DeleteSession:output_type -> fnknock.v1.RpcStatus
-	52,  // 303: fnknock.v1.SecurityService.ListGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistList
-	54,  // 304: fnknock.v1.SecurityService.CheckGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistStatus
-	53,  // 305: fnknock.v1.SecurityService.AddGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistMutationResult
-	53,  // 306: fnknock.v1.SecurityService.RemoveGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistMutationResult
-	99,  // 307: fnknock.v1.TrafficService.GetTrafficStats:output_type -> fnknock.v1.TrafficStats
-	104, // 308: fnknock.v1.TrafficService.GetOnlineIps:output_type -> fnknock.v1.OnlineIpsStats
-	106, // 309: fnknock.v1.TrafficService.GetHostActiveIps:output_type -> fnknock.v1.HostActiveIpsStats
-	107, // 310: fnknock.v1.TrafficService.GetStreamActiveIps:output_type -> fnknock.v1.StreamActiveIpsStats
-	56,  // 311: fnknock.v1.WafService.GetWafStatus:output_type -> fnknock.v1.WafStatus
-	56,  // 312: fnknock.v1.WafService.SetWafConfig:output_type -> fnknock.v1.WafStatus
-	57,  // 313: fnknock.v1.WafService.ValidateWafBundle:output_type -> fnknock.v1.WafValidationResult
-	56,  // 314: fnknock.v1.WafService.ReloadWafBundle:output_type -> fnknock.v1.WafStatus
-	62,  // 315: fnknock.v1.WafService.DrainWafEvents:output_type -> fnknock.v1.WafDrainResult
-	129, // 316: fnknock.v1.WafService.WaitWafEvents:output_type -> fnknock.v1.WafWaitResult
-	68,  // 317: fnknock.v1.SslService.GetSslInfo:output_type -> fnknock.v1.SslInfo
-	6,   // 318: fnknock.v1.SslService.SetSslDeployment:output_type -> fnknock.v1.RpcStatus
-	6,   // 319: fnknock.v1.SslService.SetSslPem:output_type -> fnknock.v1.RpcStatus
-	6,   // 320: fnknock.v1.SslService.ClearSsl:output_type -> fnknock.v1.RpcStatus
-	6,   // 321: fnknock.v1.FirewallService.InitIptables:output_type -> fnknock.v1.RpcStatus
-	6,   // 322: fnknock.v1.FirewallService.CleanIptables:output_type -> fnknock.v1.RpcStatus
-	6,   // 323: fnknock.v1.FirewallService.FlushIptables:output_type -> fnknock.v1.RpcStatus
-	6,   // 324: fnknock.v1.FirewallService.AllowIp:output_type -> fnknock.v1.RpcStatus
-	6,   // 325: fnknock.v1.FirewallService.BlockIp:output_type -> fnknock.v1.RpcStatus
-	6,   // 326: fnknock.v1.FirewallService.RemoveIp:output_type -> fnknock.v1.RpcStatus
-	6,   // 327: fnknock.v1.FirewallService.BlockTcpPortForIp:output_type -> fnknock.v1.RpcStatus
-	6,   // 328: fnknock.v1.FirewallService.RemoveTcpPortRule:output_type -> fnknock.v1.RpcStatus
-	6,   // 329: fnknock.v1.FirewallService.SyncSshFirewall:output_type -> fnknock.v1.RpcStatus
-	6,   // 330: fnknock.v1.FirewallService.ClearSshFirewall:output_type -> fnknock.v1.RpcStatus
-	6,   // 331: fnknock.v1.FirewallService.SyncWhitelistFirewall:output_type -> fnknock.v1.RpcStatus
-	6,   // 332: fnknock.v1.FirewallService.BlockAll:output_type -> fnknock.v1.RpcStatus
-	6,   // 333: fnknock.v1.FirewallService.AllowAll:output_type -> fnknock.v1.RpcStatus
-	6,   // 334: fnknock.v1.FirewallService.EnsureTcpRedirect:output_type -> fnknock.v1.RpcStatus
-	6,   // 335: fnknock.v1.FirewallService.ClearTcpRedirect:output_type -> fnknock.v1.RpcStatus
-	136, // 336: fnknock.v1.FirewallService.ListIptables:output_type -> fnknock.v1.IptablesRules
-	148, // 337: fnknock.v1.AuthBridgeService.ConnectAuthBridge:output_type -> fnknock.v1.AuthBridgeEnvelope
-	227, // [227:338] is the sub-list for method output_type
-	116, // [116:227] is the sub-list for method input_type
-	116, // [116:116] is the sub-list for extension type_name
-	116, // [116:116] is the sub-list for extension extendee
-	0,   // [0:116] is the sub-list for field type_name
+	152, // 115: fnknock.v1.P2PStats.connections:type_name -> fnknock.v1.P2PConnection
+	153, // 116: fnknock.v1.P2PStats.applications:type_name -> fnknock.v1.P2PApplication
+	51,  // 117: fnknock.v1.GeneralBlacklistStatus.RecordsEntry.value:type_name -> fnknock.v1.GeneralBlacklistRecord
+	158, // 118: fnknock.v1.GatewayControlService.GetP2PStats:input_type -> google.protobuf.Empty
+	151, // 119: fnknock.v1.GatewayControlService.InvalidateAuthCache:input_type -> fnknock.v1.AuthCacheBarrier
+	158, // 120: fnknock.v1.GatewayControlService.GetServerInfo:input_type -> google.protobuf.Empty
+	158, // 121: fnknock.v1.GatewayControlService.GetRuntimeInfo:input_type -> google.protobuf.Empty
+	111, // 122: fnknock.v1.GatewayControlService.SetGatewayMemoryConfig:input_type -> fnknock.v1.GatewayMemoryConfig
+	158, // 123: fnknock.v1.GatewayControlService.ReclaimGatewayMemory:input_type -> google.protobuf.Empty
+	158, // 124: fnknock.v1.GatewayControlService.GetGatewayHttp3Status:input_type -> google.protobuf.Empty
+	112, // 125: fnknock.v1.GatewayControlService.SetGatewayHttp3Config:input_type -> fnknock.v1.GatewayHttp3Config
+	158, // 126: fnknock.v1.GatewayControlService.GetGatewayListenerConfig:input_type -> google.protobuf.Empty
+	114, // 127: fnknock.v1.GatewayControlService.SetGatewayListenerConfig:input_type -> fnknock.v1.GatewayListenerConfig
+	158, // 128: fnknock.v1.GatewayControlService.GetGatewayProxyProtocolConfig:input_type -> google.protobuf.Empty
+	115, // 129: fnknock.v1.GatewayControlService.SetGatewayProxyProtocolConfig:input_type -> fnknock.v1.GatewayProxyProtocolConfig
+	158, // 130: fnknock.v1.GatewayControlService.ResetAllData:input_type -> google.protobuf.Empty
+	158, // 131: fnknock.v1.GatewayControlService.RequestShutdown:input_type -> google.protobuf.Empty
+	158, // 132: fnknock.v1.GatewayControlService.GetRules:input_type -> google.protobuf.Empty
+	116, // 133: fnknock.v1.GatewayControlService.SetRules:input_type -> fnknock.v1.Rules
+	158, // 134: fnknock.v1.GatewayControlService.FlushRules:input_type -> google.protobuf.Empty
+	158, // 135: fnknock.v1.GatewayControlService.GetHostRules:input_type -> google.protobuf.Empty
+	117, // 136: fnknock.v1.GatewayControlService.SetHostRules:input_type -> fnknock.v1.HostRules
+	158, // 137: fnknock.v1.GatewayControlService.FlushHostRules:input_type -> google.protobuf.Empty
+	22,  // 138: fnknock.v1.GatewayControlService.ProbeStaticPath:input_type -> fnknock.v1.StaticPathProbeRequest
+	24,  // 139: fnknock.v1.GatewayControlService.BrowseStaticPath:input_type -> fnknock.v1.StaticPathBrowseRequest
+	158, // 140: fnknock.v1.GatewayControlService.GetStreamRules:input_type -> google.protobuf.Empty
+	118, // 141: fnknock.v1.GatewayControlService.SetStreamRules:input_type -> fnknock.v1.StreamRules
+	158, // 142: fnknock.v1.GatewayControlService.FlushStreamRules:input_type -> google.protobuf.Empty
+	33,  // 143: fnknock.v1.GatewayControlService.ProbeStreamTarget:input_type -> fnknock.v1.StreamProbeRequest
+	158, // 144: fnknock.v1.GatewayControlService.GetStreamServiceCatalog:input_type -> google.protobuf.Empty
+	158, // 145: fnknock.v1.GatewayControlService.GetAuthConfig:input_type -> google.protobuf.Empty
+	38,  // 146: fnknock.v1.GatewayControlService.SetAuthConfig:input_type -> fnknock.v1.AuthConfig
+	158, // 147: fnknock.v1.GatewayControlService.GetDefaultRoute:input_type -> google.protobuf.Empty
+	119, // 148: fnknock.v1.GatewayControlService.SetDefaultRoute:input_type -> fnknock.v1.StringValue
+	158, // 149: fnknock.v1.GatewayControlService.GetProxyProtocolForce:input_type -> google.protobuf.Empty
+	120, // 150: fnknock.v1.GatewayControlService.SetProxyProtocolForce:input_type -> fnknock.v1.BoolValue
+	158, // 151: fnknock.v1.GatewayControlService.GetLocaleConfig:input_type -> google.protobuf.Empty
+	50,  // 152: fnknock.v1.GatewayControlService.SetLocaleConfig:input_type -> fnknock.v1.LocaleConfig
+	158, // 153: fnknock.v1.GatewayControlService.GetReverseProxyThrottle:input_type -> google.protobuf.Empty
+	40,  // 154: fnknock.v1.GatewayControlService.SetReverseProxyThrottle:input_type -> fnknock.v1.ReverseProxyThrottleConfig
+	158, // 155: fnknock.v1.GatewayControlService.GetGatewayVisibility:input_type -> google.protobuf.Empty
+	41,  // 156: fnknock.v1.GatewayControlService.SetGatewayVisibility:input_type -> fnknock.v1.GatewayVisibilityConfig
+	158, // 157: fnknock.v1.GatewayControlService.GetForwardedHeadersConfig:input_type -> google.protobuf.Empty
+	42,  // 158: fnknock.v1.GatewayControlService.SetForwardedHeadersConfig:input_type -> fnknock.v1.OmitTargetsConfig
+	158, // 159: fnknock.v1.GatewayControlService.GetPreserveHostConfig:input_type -> google.protobuf.Empty
+	42,  // 160: fnknock.v1.GatewayControlService.SetPreserveHostConfig:input_type -> fnknock.v1.OmitTargetsConfig
+	158, // 161: fnknock.v1.GatewayControlService.GetCrawlerBlockerConfig:input_type -> google.protobuf.Empty
+	43,  // 162: fnknock.v1.GatewayControlService.SetCrawlerBlockerConfig:input_type -> fnknock.v1.CrawlerBlockerConfig
+	158, // 163: fnknock.v1.GatewayControlService.GetGatewayPortalConfig:input_type -> google.protobuf.Empty
+	44,  // 164: fnknock.v1.GatewayControlService.SetGatewayPortalConfig:input_type -> fnknock.v1.GatewayPortalConfig
+	158, // 165: fnknock.v1.GatewayControlService.GetGatewayUnmatchedRouteConfig:input_type -> google.protobuf.Empty
+	45,  // 166: fnknock.v1.GatewayControlService.SetGatewayUnmatchedRouteConfig:input_type -> fnknock.v1.GatewayUnmatchedRouteConfig
+	158, // 167: fnknock.v1.GatewayControlService.GetFnosPortIconHijackConfig:input_type -> google.protobuf.Empty
+	46,  // 168: fnknock.v1.GatewayControlService.SetFnosPortIconHijackConfig:input_type -> fnknock.v1.FnosPortIconHijackConfig
+	158, // 169: fnknock.v1.GatewayControlService.GetFnosConnectIngressStatus:input_type -> google.protobuf.Empty
+	149, // 170: fnknock.v1.GatewayControlService.SetFnosConnectIngressConfig:input_type -> fnknock.v1.FnosConnectIngressConfig
+	158, // 171: fnknock.v1.GatewayControlService.GetReverseProxyThrottleExemptIps:input_type -> google.protobuf.Empty
+	47,  // 172: fnknock.v1.GatewayControlService.SetReverseProxyThrottleExemptIps:input_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
+	158, // 173: fnknock.v1.GatewayControlService.GetGatewayTrustedClientIps:input_type -> google.protobuf.Empty
+	48,  // 174: fnknock.v1.GatewayControlService.SetGatewayTrustedClientIps:input_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
+	158, // 175: fnknock.v1.GatewayControlService.GetCommonLocationExemptions:input_type -> google.protobuf.Empty
+	49,  // 176: fnknock.v1.GatewayControlService.SetCommonLocationExemptions:input_type -> fnknock.v1.CommonLocationExemptionsRuntime
+	158, // 177: fnknock.v1.GatewayLogsService.GetLoggingConfig:input_type -> google.protobuf.Empty
+	39,  // 178: fnknock.v1.GatewayLogsService.SetLoggingConfig:input_type -> fnknock.v1.LoggingConfig
+	158, // 179: fnknock.v1.GatewayLogsService.GetLoggingDirectory:input_type -> google.protobuf.Empty
+	158, // 180: fnknock.v1.GatewayLogsService.GetLogDates:input_type -> google.protobuf.Empty
+	71,  // 181: fnknock.v1.GatewayLogsService.QueryLogEntries:input_type -> fnknock.v1.GatewayLogQuery
+	73,  // 182: fnknock.v1.GatewayLogsService.FindLogEntryByTraceId:input_type -> fnknock.v1.GatewayLogTraceRequest
+	76,  // 183: fnknock.v1.GatewayLogsService.AnalyzeLogEntries:input_type -> fnknock.v1.GatewayLogAnalyticsQuery
+	119, // 184: fnknock.v1.GatewayLogsService.DeleteLogDate:input_type -> fnknock.v1.StringValue
+	83,  // 185: fnknock.v1.DeepMonitorService.StartSession:input_type -> fnknock.v1.DeepMonitorStartRequest
+	85,  // 186: fnknock.v1.DeepMonitorService.ExtendSession:input_type -> fnknock.v1.DeepMonitorExtendRequest
+	84,  // 187: fnknock.v1.DeepMonitorService.StopSession:input_type -> fnknock.v1.DeepMonitorSessionRequest
+	86,  // 188: fnknock.v1.DeepMonitorService.ListSessions:input_type -> fnknock.v1.DeepMonitorListRequest
+	93,  // 189: fnknock.v1.DeepMonitorService.QueryEvents:input_type -> fnknock.v1.DeepMonitorQuery
+	95,  // 190: fnknock.v1.DeepMonitorService.GetEvent:input_type -> fnknock.v1.DeepMonitorEventRequest
+	96,  // 191: fnknock.v1.DeepMonitorService.WatchEvents:input_type -> fnknock.v1.DeepMonitorWatchRequest
+	97,  // 192: fnknock.v1.DeepMonitorService.StreamPayload:input_type -> fnknock.v1.DeepMonitorPayloadRequest
+	84,  // 193: fnknock.v1.DeepMonitorService.StreamSessionArchive:input_type -> fnknock.v1.DeepMonitorSessionRequest
+	84,  // 194: fnknock.v1.DeepMonitorService.DeleteSession:input_type -> fnknock.v1.DeepMonitorSessionRequest
+	123, // 195: fnknock.v1.SecurityService.ListGeneralBlacklist:input_type -> fnknock.v1.GeneralBlacklistListRequest
+	122, // 196: fnknock.v1.SecurityService.CheckGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
+	122, // 197: fnknock.v1.SecurityService.AddGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
+	122, // 198: fnknock.v1.SecurityService.RemoveGeneralBlacklist:input_type -> fnknock.v1.IpListRequest
+	158, // 199: fnknock.v1.TrafficService.GetTrafficStats:input_type -> google.protobuf.Empty
+	158, // 200: fnknock.v1.TrafficService.GetOnlineIps:input_type -> google.protobuf.Empty
+	124, // 201: fnknock.v1.TrafficService.GetHostActiveIps:input_type -> fnknock.v1.HostRequest
+	125, // 202: fnknock.v1.TrafficService.GetStreamActiveIps:input_type -> fnknock.v1.StreamRequest
+	158, // 203: fnknock.v1.WafService.GetWafStatus:input_type -> google.protobuf.Empty
+	55,  // 204: fnknock.v1.WafService.SetWafConfig:input_type -> fnknock.v1.WafConfig
+	126, // 205: fnknock.v1.WafService.ValidateWafBundle:input_type -> fnknock.v1.WafBundleRequest
+	126, // 206: fnknock.v1.WafService.ReloadWafBundle:input_type -> fnknock.v1.WafBundleRequest
+	127, // 207: fnknock.v1.WafService.DrainWafEvents:input_type -> fnknock.v1.WafDrainRequest
+	128, // 208: fnknock.v1.WafService.WaitWafEvents:input_type -> fnknock.v1.WafWaitRequest
+	158, // 209: fnknock.v1.SslService.GetSslInfo:input_type -> google.protobuf.Empty
+	67,  // 210: fnknock.v1.SslService.SetSslDeployment:input_type -> fnknock.v1.SslConfig
+	63,  // 211: fnknock.v1.SslService.SetSslPem:input_type -> fnknock.v1.SslDeployedCertificate
+	158, // 212: fnknock.v1.SslService.ClearSsl:input_type -> google.protobuf.Empty
+	132, // 213: fnknock.v1.FirewallService.InitIptables:input_type -> fnknock.v1.IptablesInitRequest
+	158, // 214: fnknock.v1.FirewallService.CleanIptables:input_type -> google.protobuf.Empty
+	158, // 215: fnknock.v1.FirewallService.FlushIptables:input_type -> google.protobuf.Empty
+	121, // 216: fnknock.v1.FirewallService.AllowIp:input_type -> fnknock.v1.IpRequest
+	121, // 217: fnknock.v1.FirewallService.BlockIp:input_type -> fnknock.v1.IpRequest
+	121, // 218: fnknock.v1.FirewallService.RemoveIp:input_type -> fnknock.v1.IpRequest
+	131, // 219: fnknock.v1.FirewallService.BlockTcpPortForIp:input_type -> fnknock.v1.TcpPortRuleRequest
+	131, // 220: fnknock.v1.FirewallService.RemoveTcpPortRule:input_type -> fnknock.v1.TcpPortRuleRequest
+	133, // 221: fnknock.v1.FirewallService.SyncSshFirewall:input_type -> fnknock.v1.SshFirewallSyncRequest
+	134, // 222: fnknock.v1.FirewallService.ClearSshFirewall:input_type -> fnknock.v1.SshFirewallClearRequest
+	135, // 223: fnknock.v1.FirewallService.SyncWhitelistFirewall:input_type -> fnknock.v1.WhitelistFirewallSyncRequest
+	158, // 224: fnknock.v1.FirewallService.BlockAll:input_type -> google.protobuf.Empty
+	158, // 225: fnknock.v1.FirewallService.AllowAll:input_type -> google.protobuf.Empty
+	130, // 226: fnknock.v1.FirewallService.EnsureTcpRedirect:input_type -> fnknock.v1.TcpRedirectRequest
+	130, // 227: fnknock.v1.FirewallService.ClearTcpRedirect:input_type -> fnknock.v1.TcpRedirectRequest
+	158, // 228: fnknock.v1.FirewallService.ListIptables:input_type -> google.protobuf.Empty
+	148, // 229: fnknock.v1.AuthBridgeService.ConnectAuthBridge:input_type -> fnknock.v1.AuthBridgeEnvelope
+	154, // 230: fnknock.v1.GatewayControlService.GetP2PStats:output_type -> fnknock.v1.P2PStats
+	151, // 231: fnknock.v1.GatewayControlService.InvalidateAuthCache:output_type -> fnknock.v1.AuthCacheBarrier
+	109, // 232: fnknock.v1.GatewayControlService.GetServerInfo:output_type -> fnknock.v1.ServerInfo
+	110, // 233: fnknock.v1.GatewayControlService.GetRuntimeInfo:output_type -> fnknock.v1.GatewayRuntimeInfo
+	111, // 234: fnknock.v1.GatewayControlService.SetGatewayMemoryConfig:output_type -> fnknock.v1.GatewayMemoryConfig
+	110, // 235: fnknock.v1.GatewayControlService.ReclaimGatewayMemory:output_type -> fnknock.v1.GatewayRuntimeInfo
+	113, // 236: fnknock.v1.GatewayControlService.GetGatewayHttp3Status:output_type -> fnknock.v1.GatewayHttp3Status
+	113, // 237: fnknock.v1.GatewayControlService.SetGatewayHttp3Config:output_type -> fnknock.v1.GatewayHttp3Status
+	114, // 238: fnknock.v1.GatewayControlService.GetGatewayListenerConfig:output_type -> fnknock.v1.GatewayListenerConfig
+	114, // 239: fnknock.v1.GatewayControlService.SetGatewayListenerConfig:output_type -> fnknock.v1.GatewayListenerConfig
+	115, // 240: fnknock.v1.GatewayControlService.GetGatewayProxyProtocolConfig:output_type -> fnknock.v1.GatewayProxyProtocolConfig
+	115, // 241: fnknock.v1.GatewayControlService.SetGatewayProxyProtocolConfig:output_type -> fnknock.v1.GatewayProxyProtocolConfig
+	6,   // 242: fnknock.v1.GatewayControlService.ResetAllData:output_type -> fnknock.v1.RpcStatus
+	6,   // 243: fnknock.v1.GatewayControlService.RequestShutdown:output_type -> fnknock.v1.RpcStatus
+	116, // 244: fnknock.v1.GatewayControlService.GetRules:output_type -> fnknock.v1.Rules
+	116, // 245: fnknock.v1.GatewayControlService.SetRules:output_type -> fnknock.v1.Rules
+	6,   // 246: fnknock.v1.GatewayControlService.FlushRules:output_type -> fnknock.v1.RpcStatus
+	117, // 247: fnknock.v1.GatewayControlService.GetHostRules:output_type -> fnknock.v1.HostRules
+	117, // 248: fnknock.v1.GatewayControlService.SetHostRules:output_type -> fnknock.v1.HostRules
+	6,   // 249: fnknock.v1.GatewayControlService.FlushHostRules:output_type -> fnknock.v1.RpcStatus
+	23,  // 250: fnknock.v1.GatewayControlService.ProbeStaticPath:output_type -> fnknock.v1.StaticPathProbeResult
+	27,  // 251: fnknock.v1.GatewayControlService.BrowseStaticPath:output_type -> fnknock.v1.StaticPathBrowseResult
+	118, // 252: fnknock.v1.GatewayControlService.GetStreamRules:output_type -> fnknock.v1.StreamRules
+	118, // 253: fnknock.v1.GatewayControlService.SetStreamRules:output_type -> fnknock.v1.StreamRules
+	6,   // 254: fnknock.v1.GatewayControlService.FlushStreamRules:output_type -> fnknock.v1.RpcStatus
+	34,  // 255: fnknock.v1.GatewayControlService.ProbeStreamTarget:output_type -> fnknock.v1.StreamProbeResult
+	36,  // 256: fnknock.v1.GatewayControlService.GetStreamServiceCatalog:output_type -> fnknock.v1.StreamServiceCatalog
+	38,  // 257: fnknock.v1.GatewayControlService.GetAuthConfig:output_type -> fnknock.v1.AuthConfig
+	6,   // 258: fnknock.v1.GatewayControlService.SetAuthConfig:output_type -> fnknock.v1.RpcStatus
+	119, // 259: fnknock.v1.GatewayControlService.GetDefaultRoute:output_type -> fnknock.v1.StringValue
+	6,   // 260: fnknock.v1.GatewayControlService.SetDefaultRoute:output_type -> fnknock.v1.RpcStatus
+	120, // 261: fnknock.v1.GatewayControlService.GetProxyProtocolForce:output_type -> fnknock.v1.BoolValue
+	120, // 262: fnknock.v1.GatewayControlService.SetProxyProtocolForce:output_type -> fnknock.v1.BoolValue
+	50,  // 263: fnknock.v1.GatewayControlService.GetLocaleConfig:output_type -> fnknock.v1.LocaleConfig
+	50,  // 264: fnknock.v1.GatewayControlService.SetLocaleConfig:output_type -> fnknock.v1.LocaleConfig
+	40,  // 265: fnknock.v1.GatewayControlService.GetReverseProxyThrottle:output_type -> fnknock.v1.ReverseProxyThrottleConfig
+	40,  // 266: fnknock.v1.GatewayControlService.SetReverseProxyThrottle:output_type -> fnknock.v1.ReverseProxyThrottleConfig
+	41,  // 267: fnknock.v1.GatewayControlService.GetGatewayVisibility:output_type -> fnknock.v1.GatewayVisibilityConfig
+	41,  // 268: fnknock.v1.GatewayControlService.SetGatewayVisibility:output_type -> fnknock.v1.GatewayVisibilityConfig
+	42,  // 269: fnknock.v1.GatewayControlService.GetForwardedHeadersConfig:output_type -> fnknock.v1.OmitTargetsConfig
+	42,  // 270: fnknock.v1.GatewayControlService.SetForwardedHeadersConfig:output_type -> fnknock.v1.OmitTargetsConfig
+	42,  // 271: fnknock.v1.GatewayControlService.GetPreserveHostConfig:output_type -> fnknock.v1.OmitTargetsConfig
+	42,  // 272: fnknock.v1.GatewayControlService.SetPreserveHostConfig:output_type -> fnknock.v1.OmitTargetsConfig
+	43,  // 273: fnknock.v1.GatewayControlService.GetCrawlerBlockerConfig:output_type -> fnknock.v1.CrawlerBlockerConfig
+	43,  // 274: fnknock.v1.GatewayControlService.SetCrawlerBlockerConfig:output_type -> fnknock.v1.CrawlerBlockerConfig
+	44,  // 275: fnknock.v1.GatewayControlService.GetGatewayPortalConfig:output_type -> fnknock.v1.GatewayPortalConfig
+	44,  // 276: fnknock.v1.GatewayControlService.SetGatewayPortalConfig:output_type -> fnknock.v1.GatewayPortalConfig
+	45,  // 277: fnknock.v1.GatewayControlService.GetGatewayUnmatchedRouteConfig:output_type -> fnknock.v1.GatewayUnmatchedRouteConfig
+	45,  // 278: fnknock.v1.GatewayControlService.SetGatewayUnmatchedRouteConfig:output_type -> fnknock.v1.GatewayUnmatchedRouteConfig
+	46,  // 279: fnknock.v1.GatewayControlService.GetFnosPortIconHijackConfig:output_type -> fnknock.v1.FnosPortIconHijackConfig
+	46,  // 280: fnknock.v1.GatewayControlService.SetFnosPortIconHijackConfig:output_type -> fnknock.v1.FnosPortIconHijackConfig
+	150, // 281: fnknock.v1.GatewayControlService.GetFnosConnectIngressStatus:output_type -> fnknock.v1.FnosConnectIngressStatus
+	150, // 282: fnknock.v1.GatewayControlService.SetFnosConnectIngressConfig:output_type -> fnknock.v1.FnosConnectIngressStatus
+	47,  // 283: fnknock.v1.GatewayControlService.GetReverseProxyThrottleExemptIps:output_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
+	47,  // 284: fnknock.v1.GatewayControlService.SetReverseProxyThrottleExemptIps:output_type -> fnknock.v1.ReverseProxyThrottleExemptIpsRuntime
+	48,  // 285: fnknock.v1.GatewayControlService.GetGatewayTrustedClientIps:output_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
+	48,  // 286: fnknock.v1.GatewayControlService.SetGatewayTrustedClientIps:output_type -> fnknock.v1.GatewayTrustedClientIpsRuntime
+	49,  // 287: fnknock.v1.GatewayControlService.GetCommonLocationExemptions:output_type -> fnknock.v1.CommonLocationExemptionsRuntime
+	49,  // 288: fnknock.v1.GatewayControlService.SetCommonLocationExemptions:output_type -> fnknock.v1.CommonLocationExemptionsRuntime
+	39,  // 289: fnknock.v1.GatewayLogsService.GetLoggingConfig:output_type -> fnknock.v1.LoggingConfig
+	39,  // 290: fnknock.v1.GatewayLogsService.SetLoggingConfig:output_type -> fnknock.v1.LoggingConfig
+	119, // 291: fnknock.v1.GatewayLogsService.GetLoggingDirectory:output_type -> fnknock.v1.StringValue
+	70,  // 292: fnknock.v1.GatewayLogsService.GetLogDates:output_type -> fnknock.v1.GatewayLogDates
+	72,  // 293: fnknock.v1.GatewayLogsService.QueryLogEntries:output_type -> fnknock.v1.GatewayLogQueryResult
+	74,  // 294: fnknock.v1.GatewayLogsService.FindLogEntryByTraceId:output_type -> fnknock.v1.GatewayLogTraceResult
+	81,  // 295: fnknock.v1.GatewayLogsService.AnalyzeLogEntries:output_type -> fnknock.v1.GatewayLogAnalyticsResult
+	75,  // 296: fnknock.v1.GatewayLogsService.DeleteLogDate:output_type -> fnknock.v1.GatewayLogDeleteResult
+	82,  // 297: fnknock.v1.DeepMonitorService.StartSession:output_type -> fnknock.v1.DeepMonitorSession
+	82,  // 298: fnknock.v1.DeepMonitorService.ExtendSession:output_type -> fnknock.v1.DeepMonitorSession
+	82,  // 299: fnknock.v1.DeepMonitorService.StopSession:output_type -> fnknock.v1.DeepMonitorSession
+	87,  // 300: fnknock.v1.DeepMonitorService.ListSessions:output_type -> fnknock.v1.DeepMonitorSessionList
+	94,  // 301: fnknock.v1.DeepMonitorService.QueryEvents:output_type -> fnknock.v1.DeepMonitorQueryResult
+	92,  // 302: fnknock.v1.DeepMonitorService.GetEvent:output_type -> fnknock.v1.DeepMonitorEvent
+	91,  // 303: fnknock.v1.DeepMonitorService.WatchEvents:output_type -> fnknock.v1.DeepMonitorEventSummary
+	98,  // 304: fnknock.v1.DeepMonitorService.StreamPayload:output_type -> fnknock.v1.DeepMonitorPayloadChunk
+	98,  // 305: fnknock.v1.DeepMonitorService.StreamSessionArchive:output_type -> fnknock.v1.DeepMonitorPayloadChunk
+	6,   // 306: fnknock.v1.DeepMonitorService.DeleteSession:output_type -> fnknock.v1.RpcStatus
+	52,  // 307: fnknock.v1.SecurityService.ListGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistList
+	54,  // 308: fnknock.v1.SecurityService.CheckGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistStatus
+	53,  // 309: fnknock.v1.SecurityService.AddGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistMutationResult
+	53,  // 310: fnknock.v1.SecurityService.RemoveGeneralBlacklist:output_type -> fnknock.v1.GeneralBlacklistMutationResult
+	99,  // 311: fnknock.v1.TrafficService.GetTrafficStats:output_type -> fnknock.v1.TrafficStats
+	104, // 312: fnknock.v1.TrafficService.GetOnlineIps:output_type -> fnknock.v1.OnlineIpsStats
+	106, // 313: fnknock.v1.TrafficService.GetHostActiveIps:output_type -> fnknock.v1.HostActiveIpsStats
+	107, // 314: fnknock.v1.TrafficService.GetStreamActiveIps:output_type -> fnknock.v1.StreamActiveIpsStats
+	56,  // 315: fnknock.v1.WafService.GetWafStatus:output_type -> fnknock.v1.WafStatus
+	56,  // 316: fnknock.v1.WafService.SetWafConfig:output_type -> fnknock.v1.WafStatus
+	57,  // 317: fnknock.v1.WafService.ValidateWafBundle:output_type -> fnknock.v1.WafValidationResult
+	56,  // 318: fnknock.v1.WafService.ReloadWafBundle:output_type -> fnknock.v1.WafStatus
+	62,  // 319: fnknock.v1.WafService.DrainWafEvents:output_type -> fnknock.v1.WafDrainResult
+	129, // 320: fnknock.v1.WafService.WaitWafEvents:output_type -> fnknock.v1.WafWaitResult
+	68,  // 321: fnknock.v1.SslService.GetSslInfo:output_type -> fnknock.v1.SslInfo
+	6,   // 322: fnknock.v1.SslService.SetSslDeployment:output_type -> fnknock.v1.RpcStatus
+	6,   // 323: fnknock.v1.SslService.SetSslPem:output_type -> fnknock.v1.RpcStatus
+	6,   // 324: fnknock.v1.SslService.ClearSsl:output_type -> fnknock.v1.RpcStatus
+	6,   // 325: fnknock.v1.FirewallService.InitIptables:output_type -> fnknock.v1.RpcStatus
+	6,   // 326: fnknock.v1.FirewallService.CleanIptables:output_type -> fnknock.v1.RpcStatus
+	6,   // 327: fnknock.v1.FirewallService.FlushIptables:output_type -> fnknock.v1.RpcStatus
+	6,   // 328: fnknock.v1.FirewallService.AllowIp:output_type -> fnknock.v1.RpcStatus
+	6,   // 329: fnknock.v1.FirewallService.BlockIp:output_type -> fnknock.v1.RpcStatus
+	6,   // 330: fnknock.v1.FirewallService.RemoveIp:output_type -> fnknock.v1.RpcStatus
+	6,   // 331: fnknock.v1.FirewallService.BlockTcpPortForIp:output_type -> fnknock.v1.RpcStatus
+	6,   // 332: fnknock.v1.FirewallService.RemoveTcpPortRule:output_type -> fnknock.v1.RpcStatus
+	6,   // 333: fnknock.v1.FirewallService.SyncSshFirewall:output_type -> fnknock.v1.RpcStatus
+	6,   // 334: fnknock.v1.FirewallService.ClearSshFirewall:output_type -> fnknock.v1.RpcStatus
+	6,   // 335: fnknock.v1.FirewallService.SyncWhitelistFirewall:output_type -> fnknock.v1.RpcStatus
+	6,   // 336: fnknock.v1.FirewallService.BlockAll:output_type -> fnknock.v1.RpcStatus
+	6,   // 337: fnknock.v1.FirewallService.AllowAll:output_type -> fnknock.v1.RpcStatus
+	6,   // 338: fnknock.v1.FirewallService.EnsureTcpRedirect:output_type -> fnknock.v1.RpcStatus
+	6,   // 339: fnknock.v1.FirewallService.ClearTcpRedirect:output_type -> fnknock.v1.RpcStatus
+	136, // 340: fnknock.v1.FirewallService.ListIptables:output_type -> fnknock.v1.IptablesRules
+	148, // 341: fnknock.v1.AuthBridgeService.ConnectAuthBridge:output_type -> fnknock.v1.AuthBridgeEnvelope
+	230, // [230:342] is the sub-list for method output_type
+	118, // [118:230] is the sub-list for method input_type
+	118, // [118:118] is the sub-list for extension type_name
+	118, // [118:118] is the sub-list for extension extendee
+	0,   // [0:118] is the sub-list for field type_name
 }
 
 func init() { file_fnknock_v1_gateway_proto_init() }
@@ -14359,13 +14735,14 @@ func file_fnknock_v1_gateway_proto_init() {
 		(*AuthBridgeEnvelope_AuthorizeHttpRequest)(nil),
 		(*AuthBridgeEnvelope_AuthorizeHttpResponse)(nil),
 	}
+	file_fnknock_v1_gateway_proto_msgTypes[146].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fnknock_v1_gateway_proto_rawDesc), len(file_fnknock_v1_gateway_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   149,
+			NumMessages:   152,
 			NumExtensions: 0,
 			NumServices:   9,
 		},

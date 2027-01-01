@@ -126,6 +126,13 @@ func (s *GRPCServer) GetServerInfo(ctx context.Context, _ *emptypb.Empty) (*pb.S
 	}, nil
 }
 
+func (s *GRPCServer) GetP2PStats(ctx context.Context, _ *emptypb.Empty) (*pb.P2PStats, error) {
+	if err := s.checkToken(ctx); err != nil {
+		return nil, err
+	}
+	return s.admin.ProxyHandler.P2PStats(), nil
+}
+
 func (s *GRPCServer) GetRuntimeInfo(ctx context.Context, _ *emptypb.Empty) (*pb.GatewayRuntimeInfo, error) {
 	if err := s.checkToken(ctx); err != nil {
 		return nil, err

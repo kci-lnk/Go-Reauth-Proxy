@@ -26,6 +26,7 @@ const (
 	InternalTokenMetadataKey          = "x-fn-knock-internal-rpc-token"
 	AuthBridgeInstanceMetadataKey     = "x-fn-knock-auth-bridge-instance-id"
 	AuthBridgeCapabilityMetadataKey   = "x-fn-knock-auth-bridge-capability"
+	CapabilityP2PBrowserSessionV1     = "p2p_browser_session_v1"
 	CapabilityInspectSubdomainGrantV1 = "inspect_subdomain_grant_v1"
 	CapabilityAuthorizeHTTPV1         = "authorize_http_v1"
 	CapabilitySubdomainRuleGrantV1    = "subdomain_rule_grant_v1"
@@ -284,6 +285,8 @@ func (m *AuthBridgeManager) AuthorizeHTTP(ctx context.Context, req *pb.Authorize
 		return nil, ErrAuthBridgeUnavailable
 	}
 	if !active.supportsCapability(CapabilityAuthorizeHTTPV1) ||
+		(req.GetMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_INSPECT_P2P_SESSION &&
+			!active.supportsCapability(CapabilityP2PBrowserSessionV1)) ||
 		(req.GetMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_INSPECT_SUBDOMAIN_GRANT &&
 			!active.supportsCapability(CapabilityInspectSubdomainGrantV1)) {
 		return nil, ErrAuthBridgeCapabilityUnsupported

@@ -450,11 +450,14 @@ func TestFindByTraceIDScansNewestDatesAndSupportsLegacyWAFTrace(t *testing.T) {
 	dir := t.TempDir()
 	traceID := "trc_3f93d40a-89ea-4dbe-a04f-67692778d973"
 	legacyID := "waf_3f93d40a-89ea-4dbe-a04f-67692778d973"
-	writeAdditionalLogLines(t, filepath.Join(dir, "2026-01-01"+fileExtension),
+	now := time.Now()
+	older := now.AddDate(0, 0, -1).Format(dateLayout)
+	newer := now.Format(dateLayout)
+	writeAdditionalLogLines(t, filepath.Join(dir, older+fileExtension),
 		mustJSONLogLine(t, Entry{TraceID: traceID, Path: "/older"}),
 		mustJSONLogLine(t, Entry{WAFTraceID: legacyID, Path: "/legacy"}),
 	)
-	writeAdditionalLogLines(t, filepath.Join(dir, "2026-01-02"+fileExtension),
+	writeAdditionalLogLines(t, filepath.Join(dir, newer+fileExtension),
 		mustJSONLogLine(t, Entry{TraceID: traceID, Path: "/newer"}),
 	)
 
